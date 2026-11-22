@@ -188,7 +188,7 @@ namespace ClaudeNotifier.Ui {
             Draw.Fill(g, f, h / 2f, Pal(0x232326));
             TextRenderer.DrawText(g, "", fIconSmall, new Rectangle(f.X + theme.S(8), f.Y, theme.S(20), h), Pal(0x98989D), TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
             Rectangle tr = new Rectangle(f.X + theme.S(32), f.Y, f.Width - theme.S(40), h);
-            if (search.Length == 0) TextRenderer.DrawText(g, "Поиск по сеансам", fBody, tr, theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            if (search.Length == 0) TextRenderer.DrawText(g, "Поиск по сеансам", fBody, tr, MutedC, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             else {
                 TextRenderer.DrawText(g, search, fBody, tr, Fg, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                 int cw = Math.Min(tr.Width, TextRenderer.MeasureText(search, fBody).Width - theme.S(4));
@@ -220,7 +220,7 @@ namespace ClaudeNotifier.Ui {
             Rectangle tr = new Rectangle(f.X + theme.S(14), f.Y, f.Width - theme.S(28), f.Height);
             bool queue = QueueOnly(Selected);
             if (sent) TextRenderer.DrawText(g, queue ? "✓ В очереди" : "✓ Отправлено", fBold, tr, Pal(0x30D158), TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            else if (reply.Length == 0) TextRenderer.DrawText(g, queue ? (replyOn ? "Следующее задание — уйдёт, когда Claude закончит (Enter)" : "Добавить задание в очередь…") : replyOn ? "Напишите ответ и нажмите Enter" : "Ответить текстом…", fBody, tr, theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            else if (reply.Length == 0) TextRenderer.DrawText(g, queue ? (replyOn ? "Следующее задание — уйдёт, когда Claude закончит (Enter)" : "Добавить задание в очередь…") : replyOn ? "Напишите ответ и нажмите Enter" : "Ответить текстом…", fBody, tr, MutedC, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             else {
                 // Длинный текст — видно конец (где печатают).
                 string shown = ReplyTail(tr.Width - theme.S(6));

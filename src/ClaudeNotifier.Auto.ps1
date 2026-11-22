@@ -178,7 +178,11 @@ function Invoke-NotifierQueueTick {
         $short = $list[0]; if ($short.Length -gt 60) { $short = $short.Substring(0, 59) + [char]0x2026 }
         Write-NotifierLog -Level INFO -Message "auto: задание из очереди ушло сеансу $sid ($how)" -DataRoot $DataRoot
         $script:SessionsDirty = $true
-        if (-not $script:TrayNoOutput -and (Test-NotifierNotchActive)) { [ClaudeNotifier.Ui.NotchHost]::Peek("Из очереди $([char]0x00B7) $([string]$s.project): $short", 4500) }
+        if (-not $script:TrayNoOutput -and (Test-NotifierNotchActive)) {
+            [ClaudeNotifier.Ui.NotchHost]::Peek("Из очереди $([char]0x00B7) $([string]$s.project): $short", 4500)
+            [ClaudeNotifier.Ui.NotchHost]::React($sid, 'joy')            # маскот сеанса рад новому заданию
+            [ClaudeNotifier.Ui.NotchHost]::CompanionReact('ok')          # помощник (если открыта страница очереди) кивает
+        }
     }
     if ($dirty) { Save-NotifierJsonMap -Name $script:QueueFile -Map $map -DataRoot $DataRoot }
 }

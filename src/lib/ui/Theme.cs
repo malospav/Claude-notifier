@@ -1,4 +1,4 @@
-﻿// claude-notifier: элементы интерфейса в стиле Apple (WinForms + GDI+, C# 5 для csc из .NET Framework).
+// claude-notifier: элементы интерфейса в стиле Apple (WinForms + GDI+, C# 5 для csc из .NET Framework).
 // Сгруппированные списки, сегментный переключатель, тумблер, кнопки-капсулы, ячейки кода, точка статуса для трея.
 // Движение — по принципам Apple / Emil Kowalski: отклик на нажатие сразу, ease-out, прерываемые анимации
 // с текущего значения, частые действия (обновление списка, клавиатура) не анимируются, «меньше движения» в Windows уважается.
@@ -36,7 +36,7 @@ namespace ClaudeNotifier.Ui {
                 t.Accent = Hex(0x0A84FF); t.AccentHover = Hex(0x2490FF); t.AccentText = Hex(0xFFFFFF); t.Danger = Hex(0xFF453A);
             } else {
                 t.Window = Hex(0xF2F2F7); t.Surface = Hex(0xFFFFFF); t.SurfaceHover = Hex(0xF7F7F9); t.SurfaceSelected = Hex(0xE5E5EA);
-                t.Border = Hex(0xD8D8DC); t.Text = Hex(0x1D1D1F); t.Muted = Hex(0x86868B); t.Tertiary = Hex(0xC7C7CC);
+                t.Border = Hex(0xD8D8DC); t.Text = Hex(0x1D1D1F); t.Muted = Hex(0x636366); t.Tertiary = Hex(0xC7C7CC);
                 t.Fill = Hex(0xE3E3E8); t.Thumb = Hex(0xFFFFFF);
                 t.Accent = Hex(0x007AFF); t.AccentHover = Hex(0x1A88FF); t.AccentText = Hex(0xFFFFFF); t.Danger = Hex(0xFF3B30);
             }

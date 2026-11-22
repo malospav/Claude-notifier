@@ -68,7 +68,7 @@ namespace ClaudeNotifier.Ui {
             string t = WaitText(m);
             if (t.Length == 0) return 0;
             int w = TextRenderer.MeasureText(t, fSmall).Width;
-            Color c = Draw.Mix(theme.Muted, Color.FromArgb(255, 105, 97), WaitUrgency(m));
+            Color c = Draw.Mix(MutedC, Color.FromArgb(255, 105, 97), WaitUrgency(m));
             TextRenderer.DrawText(g, t, fSmall, new Rectangle(right - w, y, w, h), c, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             return w + theme.S(6);
         }
@@ -168,7 +168,7 @@ namespace ClaudeNotifier.Ui {
             y += theme.S(14);
             if (g != null) {
                 using (Pen sep = new Pen(Pal(0x2C2C2E))) g.DrawLine(sep, x, y, x + width, y);
-                TextRenderer.DrawText(g, "ЛЕНТА СЕАНСА", fHeader, new Rectangle(x, y + theme.S(6), width, theme.S(18)), theme.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g, "ЛЕНТА СЕАНСА", fHeader, new Rectangle(x, y + theme.S(6), width, theme.S(18)), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }
             y += theme.S(28);
             int timeW = theme.S(40), bubbleMax = (int)((width - timeW) * 0.86f);
@@ -180,10 +180,10 @@ namespace ClaudeNotifier.Ui {
                 int th = TextRenderer.MeasureText(f.Text, fSmall, new Size(Math.Max(theme.S(20), tw), int.MaxValue), wrap).Height;
                 int bh = tool ? th + theme.S(4) : th + theme.S(12), bw = tw + theme.S(20);
                 if (g != null) {
-                    TextRenderer.DrawText(g, f.Time, fSmall, new Rectangle(x, y, timeW, tool ? theme.S(18) : bh), theme.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+                    TextRenderer.DrawText(g, f.Time, fSmall, new Rectangle(x, y, timeW, tool ? theme.S(18) : bh), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
                     if (tool) {
-                        TextRenderer.DrawText(g, "", fIconSmall, new Rectangle(x + timeW, y, theme.S(16), theme.S(18)), theme.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                        TextRenderer.DrawText(g, f.Text, fSmall, new Rectangle(x + timeW + theme.S(20), y + theme.S(1), inner, th + theme.S(2)), theme.Muted, wrap);
+                        TextRenderer.DrawText(g, "", fIconSmall, new Rectangle(x + timeW, y, theme.S(16), theme.S(18)), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                        TextRenderer.DrawText(g, f.Text, fSmall, new Rectangle(x + timeW + theme.S(20), y + theme.S(1), inner, th + theme.S(2)), MutedC, wrap);
                     } else {
                         bool you = f.Kind == "you";
                         int bx = you ? x + width - bw : x + timeW;
@@ -296,7 +296,9 @@ namespace ClaudeNotifier.Ui {
             float a = (float)Math.Min(1.0, left / 300.0);
             int w = Math.Min(W - theme.S(40), TextRenderer.MeasureText(t, fBody).Width + theme.S(32)), h = theme.S(32);
             Rectangle r = new Rectangle((W - w) / 2, H - h - theme.S(14), w, h);
-            Draw.Fill(g, r, h / 2f, Color.FromArgb((int)(235 * a), Pal(0x2C2C2E)));
+            // Всплывает над содержимым — с тенью и материалом (R-5); пока тает — простая полупрозрачная заливка.
+            if (a >= 0.99f) { Draw.Shadow(g, new RectangleF(r.X, r.Y + theme.S(2), r.Width, r.Height), h / 2f, 90); Surface(g, r, h / 2f, Pal(0x2C2C2E), 1f); }
+            else Draw.Fill(g, r, h / 2f, Color.FromArgb((int)(235 * a), Pal(0x2C2C2E)));
             TextRenderer.DrawText(g, t, fBody, r, Draw.Mix(Bg, Fg, a), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             WakeUi();
         }

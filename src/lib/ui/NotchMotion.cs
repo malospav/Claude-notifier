@@ -51,6 +51,7 @@ namespace ClaudeNotifier.Ui {
             DateTime now = DateTime.UtcNow;
             HashSet<string> alive = new HashSet<string>();
             List<string> fresh = new List<string>();
+            bool noticeOther = false;   // другой сеанс сменил статус — главный маскот оглянется на него
             foreach (NotchItem it in items) {
                 alive.Add(it.Id);
                 FaceMotion fm;
@@ -64,6 +65,7 @@ namespace ClaudeNotifier.Ui {
                 } else if (fm.State != it.State) {
                     fm.OldState = fm.State; fm.State = it.State; fm.StateAt = now;
                     fm.Squash.Kick(-2.4f);   // шлепок: присел и отпружинил
+                    if (Expanded && motionsPrimed && it.Id != SelectedId) noticeOther = true;
                 }
                 fm.Device = it.Device; fm.Project = it.Project;
             }
@@ -83,6 +85,7 @@ namespace ClaudeNotifier.Ui {
                     else if (fresh.Count > 0) reactions[id] = new KeyValuePair<string, DateTime>("notice", now);
                 }
             }
+            if (noticeOther && Page == "home") Cue("notice");
             motionsPrimed = true;
         }
 

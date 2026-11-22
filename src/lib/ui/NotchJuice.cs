@@ -94,7 +94,8 @@ namespace ClaudeNotifier.Ui {
             float stretch = Math.Min(size * 0.45f, Math.Abs(vel) * 0.035f);
             float sx = vel > 0 ? ax - stretch : ax;   // хвост тянется за капсулой
             RectangleF pill = new RectangleF(sx, y, size + stretch, size);
-            Draw.Fill(g, pill, size / 2f, Color.FromArgb((int)(255 * show), Pal(0x2C2C2E)));
+            if (show > 0.98f) Surface(g, pill, size / 2f, Pal(0x2C2C2E), 1f);
+            else Draw.Fill(g, pill, size / 2f, Color.FromArgb((int)(255 * show), Pal(0x2C2C2E)));
             float bw = theme.S(14) + stretch * 0.5f, bh = Math.Max(2f, theme.S(3));
             RectangleF bar = new RectangleF(ax + size / 2f - bw / 2f + (vel > 0 ? -stretch / 2 : 0), y + size - bh - theme.S(3), bw, bh);
             using (GraphicsPath gp = new GraphicsPath()) {

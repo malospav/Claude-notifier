@@ -143,22 +143,28 @@ namespace ClaudeNotifier.Ui {
         // провала и без сдвига — ничего не мигает и не едет.
         Bitmap pageShot;
 
+        bool shotLive;   // снимок тает; буфер снимка переиспользуется (новая картинка на каждый переход — рывок кадра)
+
         void SnapPage() {
-            if (pageShot != null) { pageShot.Dispose(); pageShot = null; }
+            shotLive = false;
             if (!Animate || !Expanded || !painted || lay.Width <= 0 || lay.Height <= 0) return;
             List<KeyValuePair<Rectangle, string>> keepHits = new List<KeyValuePair<Rectangle, string>>(hits);
             List<KeyValuePair<Rectangle, string>> keepTips = new List<KeyValuePair<Rectangle, string>>(tips);
             List<RectangleF> keepFaces = new List<RectangleF>(faceRects);
-            Bitmap b = new Bitmap(lay.Width, lay.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            Bitmap b = pageShot != null && pageShot.Width == lay.Width && pageShot.Height == lay.Height ? pageShot : null;
+            if (b == null) {
+                if (pageShot != null) { pageShot.Dispose(); pageShot = null; }
+                b = new Bitmap(lay.Width, lay.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            }
             try {
                 using (Graphics g2 = Graphics.FromImage(b)) {
                     g2.Clear(Bg);
                     g2.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                     PaintExpanded(g2);
                 }
-                pageShot = b;
+                pageShot = b; shotLive = true;
                 AnimFrom("page", 0f);
-            } catch { b.Dispose(); }
+            } catch { if (b != pageShot) b.Dispose(); }
             finally {
                 hits.Clear(); hits.AddRange(keepHits);
                 tips.Clear(); tips.AddRange(keepTips);
@@ -167,17 +173,18 @@ namespace ClaudeNotifier.Ui {
         }
 
         void PaintPageShot(Graphics g) {
-            if (pageShot == null) return;
+            if (pageShot == null || !shotLive) return;
             float k = PageK();
-            if (k >= 0.995f || !Animate) { pageShot.Dispose(); pageShot = null; return; }
+            if (k >= 0.995f || !Animate) { shotLive = false; return; }
             float a = 1f - MascotMotion.Smooth(k);
             using (System.Drawing.Imaging.ImageAttributes ia = new System.Drawing.Imaging.ImageAttributes()) {
                 System.Drawing.Imaging.ColorMatrix cm = new System.Drawing.Imaging.ColorMatrix(); cm.Matrix33 = a;
                 ia.SetColorMatrix(cm);
                 // Верхняя полоса (вкладки, лимиты, звук) одинакова на всех страницах — её не смешиваем.
                 int top = theme.S(10) + theme.S(34) + theme.S(6);
-                int h = Math.Min(pageShot.Height, lay.Height) - top;
-                if (h > 0) g.DrawImage(pageShot, new Rectangle(0, top, pageShot.Width, h), 0, top, pageShot.Width, h, GraphicsUnit.Pixel, ia);
+                // Карточка сеанса слева одинакова на всех страницах — тает только правая часть.
+                int h = Math.Min(pageShot.Height, lay.Height) - top, x0 = Math.Max(0, Math.Min(pageShotX, pageShot.Width)), w = pageShot.Width - x0;
+                if (h > 0 && w > 0) g.DrawImage(pageShot, new Rectangle(x0, top, w, h), x0, top, w, h, GraphicsUnit.Pixel, ia);
             }
         }
 
@@ -189,16 +196,16 @@ namespace ClaudeNotifier.Ui {
         void PaintPill(Graphics g, Rectangle br, string text, string style, string id) {
             float h = Hot(id), p = Press(id);
             bool sent = id != null && (id.StartsWith("act:") || id.StartsWith("qact:")) && Sent(id.Substring(id.IndexOf(':') + 1));
-            Color baseC = style == "primary" ? theme.Accent : Pal(0x2C2C2E);
-            Color hotC = style == "primary" ? theme.AccentHover : Pal(0x3A3A3C);
+            Color baseC = style == "primary" ? ButtonBlue(false) : Pal(0x2C2C2E);   // синий под белый текст — контраст 5,6:1
+            Color hotC = style == "primary" ? ButtonBlue(true) : Pal(0x3A3A3C);
             Color fill = Draw.Mix(baseC, hotC, h);
             if (p > 0.01f) fill = Draw.Mix(fill, Bg, 0.18f * p);
             if (sent) fill = Draw.Mix(fill, Pal(0x30D158), 0.55f);
             float inset = p * Math.Max(1f, br.Height * 0.05f);
             RectangleF r = new RectangleF(br.X + inset, br.Y + inset, br.Width - inset * 2, br.Height - inset * 2);
-            Draw.Fill(g, r, r.Height / 2f, fill);
+            PillSurface(g, r, fill, style == "primary" || sent);   // материал: основная — градиент и блик (NotchMaterial.cs)
             PaintRipple(g, id, r, r.Height / 2f);   // волна от нажатия (NotchJuice.cs)
-            Color tc = style == "destructive" && !sent ? Pal(0xFF6961) : style == "primary" ? Color.White : Fg;   // на синем — белый и в светлой теме
+            Color tc = style == "destructive" && !sent ? DangerText : style == "primary" ? Color.White : Fg;   // на синем — белый и в светлой теме
             // С галочкой не помещается — одна галочка.
             string label = text;
             if (sent) label = TextRenderer.MeasureText("✓ " + text, fBold).Width <= br.Width - theme.S(8) ? "✓ " + text : "✓";

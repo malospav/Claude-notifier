@@ -64,10 +64,23 @@ namespace ClaudeNotifier.Ui {
     public sealed partial class NotchView : Control {
         // Текст шторки рисуется со сдвигом и обрезкой Graphics (содержимое смещено внутри окна и обрезается
         // растущей фигурой). Обычный TextRenderer то и другое игнорирует — текст «отставал» от фонов.
+        // Быстро: GDI-текст в большом кадре шторки стоит ~0,27 мс за надпись (GDI+ копирует весь кадр через HDC туда
+        // и обратно), а надписей на странице — 30–50. Поэтому надпись рисуется один раз в маленькую маску (белым по
+        // чёрному) и дальше копируется из кэша готовой картинкой (~0,01 мс); сдвиг, обрезка и повороты Graphics
+        // к ней применяются сами.
         static class TextRenderer {
             const TextFormatFlags P = TextFormatFlags.PreserveGraphicsTranslateTransform | TextFormatFlags.PreserveGraphicsClipping;
-            public static void DrawText(IDeviceContext g, string t, Font f, Rectangle r, Color c) { System.Windows.Forms.TextRenderer.DrawText(g, t, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | P); }
-            public static void DrawText(IDeviceContext g, string t, Font f, Rectangle r, Color c, TextFormatFlags fl) { System.Windows.Forms.TextRenderer.DrawText(g, t, f, r, c, fl | P); }
+            public static void DrawText(IDeviceContext g, string t, Font f, Rectangle r, Color c) { DrawText(g, t, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); }
+            public static void DrawText(IDeviceContext g, string t, Font f, Rectangle r, Color c, TextFormatFlags fl) {
+                if (string.IsNullOrEmpty(t) || r.Width <= 0 || r.Height <= 0) return;
+                Graphics gr = g as Graphics;
+                if (gr == null || !TextCache.Draw(gr, t, f, r, c, fl)) System.Windows.Forms.TextRenderer.DrawText(g, t, f, r, c, fl | P);
+            }
+            // С прозрачностью (подсказка проявляется, текст сменяется): GDI-текст этого не умеет — только через кэш.
+            public static void DrawFaded(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags fl, float alpha) {
+                if (string.IsNullOrEmpty(t) || r.Width <= 0 || r.Height <= 0 || alpha <= 0.01f) return;
+                if (!TextCache.Draw(g, t, f, r, c, fl, alpha)) System.Windows.Forms.TextRenderer.DrawText(g, t, f, r, c, fl | P);
+            }
             public static void DrawText(IDeviceContext g, string t, Font f, Rectangle r, Color c, Color back, TextFormatFlags fl) { System.Windows.Forms.TextRenderer.DrawText(g, t, f, r, c, back, fl | P); }
             public static void DrawText(IDeviceContext g, string t, Font f, Point pt, Color c) { System.Windows.Forms.TextRenderer.DrawText(g, t, f, pt, c, P); }
             public static void DrawText(IDeviceContext g, string t, Font f, Point pt, Color c, TextFormatFlags fl) { System.Windows.Forms.TextRenderer.DrawText(g, t, f, pt, c, fl | P); }
@@ -87,7 +100,7 @@ namespace ClaudeNotifier.Ui {
         readonly DateTime born = DateTime.UtcNow;
         int busyInterval = 100;
         Theme theme = Theme.Create(true);
-        Font fTitle, fBody, fSmall, fBold, fHeader, fIcon, fIconSmall;
+        Font fTitle, fBody, fSmall, fBold, fHeader, fIcon, fIconSmall, fCard;   // fCard — крупный заголовок карточки сеанса
         string hover;
         int contentHeight, viewHeight;
         public bool Expanded;
@@ -139,7 +152,9 @@ namespace ClaudeNotifier.Ui {
                 // за компьютером (2 мин без ввода, шторка свёрнута) — анимация стоит, таймер лишь раз в секунду
                 // проверяет, не вернулись ли вы.
                 bool away = Away;
-                int want = Paused || away ? 1000 : Expanded && (DateTime.UtcNow - lastMove).TotalSeconds < 3 ? 25 : busyInterval;
+                // Раскрыта — всегда 60 кадров/с: после перехода страницы частота не падает до 10–40, и маскот (дыхание,
+                // взгляд, мячик) не «дёргается», перескакивая с плавного движения на рваное. Рисуются только места маскотов.
+                int want = Paused || away ? 1000 : Expanded && Animate ? 16 : busyInterval;
                 // Пока что-то движется (прошлый кадр — 16 мс), интервал не трогаем: каждая смена Interval перезапускает
                 // таймер, и кадры шли бы неровно. Спокойный интервал — когда движение закончилось.
                 if (!(movingLastTick && Animate && !Paused && !away) && anim.Interval != want) anim.Interval = want;
@@ -189,7 +204,7 @@ namespace ClaudeNotifier.Ui {
             // Размер шторки (компактная / обычная / крупная) — и для шрифтов, а не только для отступов: иначе в компактной
             // текст не помещался бы в строки, а в крупной казался мелким.
             float k = Math.Max(0.7f, Math.Min(1.5f, UserScale));
-            fTitle = Fonts.Replace(fTitle, Fonts.Semibold(12f * k)); fBody = Fonts.Replace(fBody, Fonts.Text(10f * k)); fSmall = Fonts.Replace(fSmall, Fonts.Text(9f * k));
+            fTitle = Fonts.Replace(fTitle, Fonts.Semibold(12f * k)); fCard = Fonts.Replace(fCard, Fonts.Display(14f * k)); fBody = Fonts.Replace(fBody, Fonts.Text(10f * k)); fSmall = Fonts.Replace(fSmall, Fonts.Text(9f * k));
             fBold = Fonts.Replace(fBold, Fonts.Semibold(10f * k)); fHeader = Fonts.Replace(fHeader, Fonts.Semibold(9f * k));
             fIcon = Fonts.Replace(fIcon, IconButton.IconFont(11f * k)); fIconSmall = Fonts.Replace(fIconSmall, IconButton.IconFont(9f * k));
             Invalidate();
@@ -338,6 +353,8 @@ namespace ClaudeNotifier.Ui {
         public void SetPage(string page) {
             if (Page == page) return;
             SnapPage();   // снимок старой страницы — он растает поверх новой
+            SetTip(null, Rectangle.Empty);   // подсказка старой страницы не висит над новой
+            if (page == "devices") Cue("wave"); else if (page != "home") Cue("page");   // маскот поворачивается к странице
             Page = page;
             MarkPageShown(false);   // строки новой страницы въезжают каскадом
             EventHandler h = PageChanged; if (h != null) h(this, EventArgs.Empty);
@@ -351,7 +368,7 @@ namespace ClaudeNotifier.Ui {
             // Загрузка ПК обновляется и без сеансов, и при выключенных эффектах анимации — таймер нужен и тогда.
             bool need = Visible && ((Motion.Enabled && items.Count > 0) || (ShowStats && !Expanded));
             busyInterval = busy ? (Expanded ? 33 : 50) : 100;   // свёрнутая — 20 кадров/с хватает
-            int interval = Expanded && (DateTime.UtcNow - lastMove).TotalSeconds < 3 ? 25 : busyInterval;
+            int interval = Expanded && Motion.Enabled ? 16 : busyInterval;   // раскрыта — ровные 60 кадров/с (см. AnimTick)
             if (anim.Interval != interval) anim.Interval = interval;
             if (need && !anim.Enabled) anim.Start();
             if (!need && anim.Enabled) anim.Stop();
@@ -359,13 +376,18 @@ namespace ClaudeNotifier.Ui {
 
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); UpdateTimer(); }
         protected override void Dispose(bool disposing) {
-            if (disposing) { anim.Dispose(); peekTimer.Dispose(); if (tipBox != null) tipBox.Dispose(); if (pageShot != null) { pageShot.Dispose(); pageShot = null; } Fonts.Free(fTitle, fBody, fSmall, fBold, fHeader, fIcon, fIconSmall); }
+            if (disposing) { anim.Dispose(); peekTimer.Dispose(); if (pageShot != null) { pageShot.Dispose(); pageShot = null; } Fonts.Free(fTitle, fBody, fSmall, fBold, fHeader, fIcon, fIconSmall, fCard); }
             base.Dispose(disposing);
         }
 
         float T { get { return (float)(DateTime.UtcNow - born).TotalSeconds; } }
         bool Animate { get { return Motion.Enabled; } }
         bool SessionPage { get { return Page == "home"; } }
+
+        // Раскладка раскрытой шторки: слева — карточка сеанса (на всех страницах), справа — страница меню.
+        public int SplitLeftWidth(int W) { return Math.Max(theme.S(300), Math.Min(theme.S(420), (int)(W * 0.39f))); }
+        public int SplitRightWidth(int W) { return W - theme.S(14) * 3 - SplitLeftWidth(W); }
+        int pageShotX;   // кроссфейд страниц — только правая часть: карточка слева не мигает
 
         NotchItem Main() {
             foreach (NotchItem it in items) if (it.State == "permission" || it.State == "error") return it;
@@ -501,20 +523,16 @@ namespace ClaudeNotifier.Ui {
         readonly Dictionary<string, Rectangle> selectAnchors = new Dictionary<string, Rectangle>();
         // Обрезанные многоточием подписи строк настроек: где и полный текст — подсказка при наведении.
         readonly List<KeyValuePair<Rectangle, string>> tips = new List<KeyValuePair<Rectangle, string>>();
-        ToolTip tipBox;
-        string tipShown;
         void Tip(Rectangle r, string text, Font f) {
             if (string.IsNullOrEmpty(text) || TextRenderer.MeasureText(text, f).Width <= r.Width) return;
             r.Offset(origin);
             tips.Add(new KeyValuePair<Rectangle, string>(r, text));
         }
         void UpdateTip(Point p) {
-            string text = null;
-            foreach (KeyValuePair<Rectangle, string> t in tips) if (t.Key.Contains(p)) { text = t.Value; break; }
-            if (text == tipShown) return;
-            tipShown = text;
-            if (tipBox == null) { tipBox = new ToolTip(); tipBox.InitialDelay = 350; tipBox.ReshowDelay = 100; }
-            tipBox.SetToolTip(this, text ?? "");
+            string text = null; Rectangle at = Rectangle.Empty;
+            foreach (KeyValuePair<Rectangle, string> t in tips) if (t.Key.Contains(p)) { text = t.Value; at = t.Key; break; }
+            if (text == tipText) return;
+            SetTip(text, at);   // своя подсказка в стиле шторки (NotchTip.cs)
         }
 
         // --- Раскрытие без рывков: окно на время анимации не меняет размер и форму (это дорого и дёргается),
@@ -617,6 +635,8 @@ namespace ClaudeNotifier.Ui {
                 g.TranslateTransform(origin.X, origin.Y);
                 if (showExpanded) { PaintExpanded(g); PaintPageShot(g); PaintFocusRing(g); } else PaintCollapsed(g);
                 g.Restore(st);
+                if (showExpanded && !Morphing) PaintNotchRim(g, path, s);   // кант по краю раскрытой шторки
+                if (showExpanded && !Morphing) PaintTips(g, s);             // подсказка — поверх всего, внутри шторки
                 // Проявление: поверх содержимого — чёрный с прозрачностью (дёшево, без отрисовки в отдельный кадр).
                 if (Morphing) {
                     float veil = showExpanded ? 1f - Math.Min(1f, (Progress - 0.4f) / 0.45f) : Math.Min(1f, Progress / 0.4f);
@@ -679,7 +699,7 @@ namespace ClaudeNotifier.Ui {
             if (rest > 0) {
                 string more = "+" + rest;
                 int mw = TextRenderer.MeasureText(more, fSmall).Width;
-                TextRenderer.DrawText(g, more, fSmall, new Rectangle((int)x - mw, 0, mw, h), theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, more, fSmall, new Rectangle((int)x - mw, 0, mw, h), MutedC, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
             PaintGlow(g, h);
         }
@@ -760,10 +780,10 @@ namespace ClaudeNotifier.Ui {
             int x0 = x;
             for (int i = 0; i < 3; i++) {
                 Color vc = load[i] >= 90 ? Pal(0xFF6961) : load[i] >= 70 ? Pal(0xFFB340) : Pal(0xE5E5EA);
-                if (load[i] < 0) vc = theme.Muted;
+                if (load[i] < 0) vc = MutedC;
                 TextRenderer.DrawText(g, vals[i], fBold, new Rectangle(x, y, w[i], vh), vc, TextFormatFlags.HorizontalCenter | TextFormatFlags.Bottom | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 // Горячо — подпись янтарная (от 80°) или красная (от 90°).
-                Color lc = temp[i] >= 90 ? Pal(0xFF6961) : temp[i] >= 80 ? Pal(0xFFB340) : theme.Muted;
+                Color lc = temp[i] >= 90 ? Pal(0xFF6961) : temp[i] >= 80 ? Pal(0xFFB340) : MutedC;
                 TextRenderer.DrawText(g, labels[i], fSmall, new Rectangle(x, y + vh, w[i], lh), lc, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 x += w[i] + colGap;
             }
@@ -775,21 +795,26 @@ namespace ClaudeNotifier.Ui {
             bool hot = hover == "page:stats-limits";
             bool none = left < 0;
             float v = none ? 0 : Anim("lim:" + name, Math.Max(0, Math.Min(100, left)), 6f);
-            Color c = none || LimitsStale ? Pal(0x636366) : v <= 10 ? Pal(0xFF453A) : v <= 25 ? Pal(0xFFB340) : Pal(0x30D158);
+            // Цвет перетекает (зелёный → оранжевый у 25 %, → красный у 10 %), а не щёлкает на границе, пока полоса едет.
+            Color c = none || LimitsStale ? Pal(0x636366)
+                : v <= 12 ? Draw.Mix(Pal(0xFF453A), Pal(0xFFB340), Math.Max(0f, (v - 8f) / 4f))
+                : v <= 25 ? Draw.Mix(Pal(0xFFB340), Pal(0x30D158), Math.Max(0f, Math.Min(1f, (v - 23f) / 4f)))
+                : Draw.Mix(Pal(0xFFB340), Pal(0x30D158), Math.Min(1f, 0.5f + (v - 25f) / 4f));
             int lineH = theme.S(16), barH = theme.S(6);
             int ty = r.Y + theme.S(4), by = ty + lineH + theme.S(4);
             string pct = none ? "нет данных" : "осталось " + ((int)Math.Round(v)) + " %";
             int pw = TextRenderer.MeasureText(pct, fBold).Width;
-            TextRenderer.DrawText(g, pct, fBold, new Rectangle(r.Right - pw, ty, pw, lineH), none ? theme.Muted : (hot ? Fg : Pal(0xE5E5EA)),
+            TextRenderer.DrawText(g, pct, fBold, new Rectangle(r.Right - pw, ty, pw, lineH), none ? MutedC : (hot ? Fg : Pal(0xE5E5EA)),
                 TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             string label = string.IsNullOrEmpty(detail) ? name : name + " · " + detail;
-            TextRenderer.DrawText(g, label, fSmall, new Rectangle(r.X, ty, Math.Max(0, r.Width - pw - theme.S(6)), lineH), hot ? Pal(0xC7C7CC) : theme.Muted,
+            TextRenderer.DrawText(g, label, fSmall, new Rectangle(r.X, ty, Math.Max(0, r.Width - pw - theme.S(6)), lineH), hot ? Pal(0xC7C7CC) : MutedC,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             RectangleF bar = new RectangleF(r.X, by, r.Width, barH);
-            Draw.Fill(g, bar, barH / 2f, Pal(0x2C2C2E));
+            RectangleF fillR = new RectangleF(bar.X, bar.Y, v > 0 ? Math.Max(barH, bar.Width * v / 100f) : 0, barH);
+            BarSurface(g, bar, fillR, c);   // утопленная дорожка, заливка градиентом с бликом
             if (v > 0) {
                 RectangleF fill = new RectangleF(bar.X, bar.Y, Math.Max(barH, bar.Width * v / 100f), barH);
-                Draw.Fill(g, fill, barH / 2f, c);
+
                 PaintLimitShine(g, fill);   // после раскрытия по полоске пробегает блик
             }
             Hit(r, "page:stats-limits");
@@ -808,26 +833,28 @@ namespace ClaudeNotifier.Ui {
             TextRenderer.DrawText(g, glyph, fIcon, r, Draw.Mix(Pal(0xB0B0B5), Fg, Math.Max(a, h * 0.6f)),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             Hit(r, id);
+            // Подсказка при наведении: значок без подписи — что за кнопка (R-7).
+            if (!string.IsNullOrEmpty(tip)) { Rectangle tr = r; tr.Offset(origin); tips.Add(new KeyValuePair<Rectangle, string>(tr, tip)); }
         }
 
         void PaintExpanded(Graphics g) {
             int W = lay.Width, H = lay.Height, pad = theme.S(14), bs = theme.S(34), gap = theme.S(4);
             int y0 = theme.S(10), x = pad;
             // Страницы — слева; справа — звук и «закрыть»; между ними — полоски оставшихся лимитов.
-            string[,] tabs = { { "home", "\uE80F" }, { "stats", "\uE9D2" }, { "devices", "\uE772" }, { "settings", "\uE713" } };
+            string[,] tabs = { { "home", "\uE80F", "Сеансы" }, { "stats", "\uE9D2", "Статистика" }, { "devices", "\uE772", "Устройства" }, { "settings", "\uE713", "Настройки" } };
             // Выбранная вкладка — одна капсула, переезжает на пружине (NotchJuice.cs).
             int activeX = -1;
             for (int i = 0; i < tabs.GetLength(0); i++) if (Page == tabs[i, 0] || (Page == "answer" && tabs[i, 0] == "home")) activeX = x + i * (bs + gap);
             PaintTabIndicator(g, activeX >= 0 ? activeX : x, y0, bs, activeX >= 0);
-            for (int i = 0; i < tabs.GetLength(0); i++) { IconButtonAt(g, new Rectangle(x, y0, bs, bs), tabs[i, 1], "page:" + tabs[i, 0], Page == tabs[i, 0] || (Page == "answer" && tabs[i, 0] == "home"), null, false); x += bs + gap; }
+            for (int i = 0; i < tabs.GetLength(0); i++) { IconButtonAt(g, new Rectangle(x, y0, bs, bs), tabs[i, 1], "page:" + tabs[i, 0], Page == tabs[i, 0] || (Page == "answer" && tabs[i, 0] == "home"), tabs[i, 2], false); x += bs + gap; }
             int rx = W - pad;
-            rx -= bs; IconButtonAt(g, new Rectangle(rx, y0, bs, bs), "\uE711", "close", false, null);
-            rx -= bs + gap; IconButtonAt(g, new Rectangle(rx, y0, bs, bs), SoundOff ? "\uE74F" : "\uE767", "sound", false, null);
+            rx -= bs; IconButtonAt(g, new Rectangle(rx, y0, bs, bs), "\uE711", "close", false, "Свернуть (Esc)");
+            rx -= bs + gap; IconButtonAt(g, new Rectangle(rx, y0, bs, bs), SoundOff ? "\uE74F" : "\uE767", "sound", false, SoundOff ? "Звук выключен — включить" : "Выключить звук");
             // Есть обновление — значок «скачать» с точкой: страница «Что нового» и кнопка «Обновить сейчас».
             if (UpdateAvailable) {
                 rx -= bs + gap;
                 Rectangle ur = new Rectangle(rx, y0, bs, bs);
-                IconButtonAt(g, ur, "\uE896", "page:update", Page == "update", null);
+                IconButtonAt(g, ur, "\uE896", "page:update", Page == "update", "Есть обновление");
                 float dd = theme.S(8);
                 using (SolidBrush dot = new SolidBrush(theme.Accent)) g.FillEllipse(dot, ur.Right - dd - theme.S(5), ur.Y + theme.S(5), dd, dd);
             }
@@ -839,25 +866,26 @@ namespace ClaudeNotifier.Ui {
                 PaintLimit(g, new Rectangle(lx + bw + lgap, y0, bw, bs), "Неделя", LeftWeek, DetailWeek);
             }
             int top = y0 + bs + theme.S(12);
+            // Слева — карточка сеанса с маскотом, всегда; справа — выбранный пункт меню (на «Сеансах» — другие сеансы).
+            int ch = H - top - pad, lw = SplitLeftWidth(W);
+            Rectangle left = new Rectangle(pad, top, lw, ch), right = new Rectangle(pad * 2 + lw, top, W - pad * 3 - lw, ch);
+            pageShotX = right.X - theme.S(4);
+            Surface(g, left, theme.S(18), Pal(0x161618), 0f);   // материал вместо плоской заливки (NotchMaterial.cs)
+            PaintMain(g, left);
             if (SessionPage) {
-                int ch = H - top - pad;
-                int lw = (int)((W - pad * 3) * 0.54f);
-                Rectangle left = new Rectangle(pad, top, lw, ch), right = new Rectangle(pad * 2 + lw, top, W - pad * 3 - lw, ch);
-                Draw.Fill(g, left, theme.S(18), Pal(0x161618));
-                Draw.Fill(g, right, theme.S(18), Pal(0x161618));
-                PaintMain(g, left);
+                Surface(g, right, theme.S(18), Pal(0x161618), 0f);
                 PaintOthers(g, right);
                 PaintDraggedChip(g);
             } else if (Page == "answer") {
-                PaintAnswer(g, new Rectangle(pad, top, W - pad * 2, H - top - pad));
+                PaintAnswer(g, right);
             } else if (Page == "settings") {
-                PaintSettings(g, new Rectangle(pad, top, W - pad * 2, H - top - pad));
+                PaintSettings(g, right);
             } else if (Page == "report") {
-                PaintReport(g, new Rectangle(pad, top, W - pad * 2, H - top - pad));   // отчёт недели: маскот вручает листок
+                PaintReport(g, right);   // отчёт недели: маскот вручает листок
             } else if (Page == "update" && UpdateShowing) {
-                PaintUpdateProgress(g, new Rectangle(pad, top, W - pad * 2, H - top - pad));   // сценка обновления (NotchUpdate.cs)
+                PaintUpdateProgress(g, right);   // сценка обновления (NotchUpdate.cs)
             } else {
-                PaintRows(g, new Rectangle(pad, top, W - pad * 2, H - top - pad));
+                PaintRows(g, right);
             }
             PaintNotice(g, W, H);
         }
@@ -895,12 +923,16 @@ namespace ClaudeNotifier.Ui {
         static bool FullWidth(NotchRow r) { return r.Kind == "note" || r.Kind == "device" || r.Kind == "chart"; }
 
         // Высота раздела в две колонки (полноширинные строки — на всю ширину).
+        // Узко (правая часть шторки на небольшом экране) — одна колонка: подписи не обрезаются.
+        bool TwoCols(int width) { return width >= theme.S(520); }
+
         int GridHeight(List<NotchRow> rows, int width) {
-            int colW = (width - theme.S(8)) / 2, h = 0, i = 0;
+            bool two = TwoCols(width);
+            int colW = two ? (width - theme.S(8)) / 2 : width, h = 0, i = 0;
             while (i < rows.Count) {
                 if (FullWidth(rows[i])) { h += RowHeight(rows[i], width) + theme.S(8); i++; continue; }
                 int rh = RowHeight(rows[i], colW);
-                if (i + 1 < rows.Count && !FullWidth(rows[i + 1])) { rh = Math.Max(rh, RowHeight(rows[i + 1], colW)); i += 2; } else i++;
+                if (two && i + 1 < rows.Count && !FullWidth(rows[i + 1])) { rh = Math.Max(rh, RowHeight(rows[i + 1], colW)); i += 2; } else i++;
                 h += rh + theme.S(8);
             }
             return Math.Max(0, h - theme.S(8));
@@ -917,11 +949,11 @@ namespace ClaudeNotifier.Ui {
 
         void PaintSettings(Graphics g, Rectangle area) {
             List<Section> secs = Sections();
-            if (secs.Count == 0) { TextRenderer.DrawText(g, "Загружаю…", fBody, area, theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix); return; }
+            if (secs.Count == 0) { TextRenderer.DrawText(g, "Загружаю…", fBody, area, MutedC, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix); return; }
             if (SettingsSection >= secs.Count || SettingsSection < 0) SettingsSection = 0;
             // Боковое меню.
             Rectangle side = new Rectangle(area.X, area.Y, SidebarWidth, area.Height);
-            Draw.Fill(g, side, theme.S(16), Pal(0x111113));
+            Surface(g, side, theme.S(16), Pal(0x131315), 0f);
             int iy = side.Y + theme.S(6), ih = theme.S(36);
             float selY = Anim("sidebar", side.Y + theme.S(6) + SettingsSection * (ih + theme.S(4)), 18f);
             Draw.Fill(g, new RectangleF(side.X + theme.S(6), selY, side.Width - theme.S(12), ih), theme.S(10), Pal(0x2C2C2E));
@@ -948,7 +980,8 @@ namespace ClaudeNotifier.Ui {
             int scroll = Scroll;
             Region old = g.Clip;
             g.SetClip(grid, CombineMode.Intersect);
-            int colW = (grid.Width - theme.S(8)) / 2, y = grid.Y - scroll, idx = 0, line = 0;
+            bool two = TwoCols(grid.Width);
+            int colW = two ? (grid.Width - theme.S(8)) / 2 : grid.Width, y = grid.Y - scroll, idx = 0, line = 0;
             while (idx < s.Rows.Count) {
                 NotchRow a = s.Rows[idx];
                 if (FullWidth(a)) {
@@ -956,7 +989,7 @@ namespace ClaudeNotifier.Ui {
                     PaintEntering(g, new Rectangle(grid.X, y, grid.Width, fh), line * 2, delegate (Rectangle rr) { PaintRow(g, a, rr, grid); });
                     y += fh + theme.S(8); idx++; line++; continue;
                 }
-                NotchRow b = idx + 1 < s.Rows.Count && !FullWidth(s.Rows[idx + 1]) ? s.Rows[idx + 1] : null;
+                NotchRow b = two && idx + 1 < s.Rows.Count && !FullWidth(s.Rows[idx + 1]) ? s.Rows[idx + 1] : null;
                 int rh = RowHeight(a, colW);
                 if (b != null) rh = Math.Max(rh, RowHeight(b, colW));
                 // Каскадом, правая колонка — чуть позже левой.
@@ -994,8 +1027,8 @@ namespace ClaudeNotifier.Ui {
 
         void PaintAnswer(Graphics g, Rectangle area) {
             NotchItem it = Selected;
-            Draw.Fill(g, area, theme.S(18), Pal(0x161618));
-            if (it == null) { TextRenderer.DrawText(g, "Сеансов нет", fBody, area, theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); return; }
+            Surface(g, area, theme.S(18), Pal(0x161618), 0f);
+            if (it == null) { TextRenderer.DrawText(g, "Сеансов нет", fBody, area, MutedC, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); return; }
             int pad = theme.S(16);
             // Заголовок: «назад», персонаж, название, статус.
             Rectangle back = new Rectangle(area.X + theme.S(10), area.Y + theme.S(10), theme.S(30), theme.S(30));
@@ -1006,7 +1039,7 @@ namespace ClaudeNotifier.Ui {
             PaintFace(g, new RectangleF(back.Right + theme.S(10), area.Y + theme.S(12), fw, fh), it, true);
             int tx = back.Right + theme.S(10) + (int)fw + theme.S(10);
             TextRenderer.DrawText(g, it.Title, fTitle, new Rectangle(tx, area.Y + theme.S(8), area.Right - tx - pad, theme.S(20)), Fg, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(g, it.StateText, fSmall, new Rectangle(tx, area.Y + theme.S(28), area.Right - tx - pad, theme.S(18)), theme.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, it.StateText, fSmall, new Rectangle(tx, area.Y + theme.S(28), area.Right - tx - pad, theme.S(18)), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             Rectangle arrow = new Rectangle(area.Right - theme.S(40), area.Y + theme.S(12), theme.S(26), theme.S(26));
             Draw.Fill(g, arrow, arrow.Height / 2f, Draw.Mix(Pal(0x2C2C2E), Pal(0x3A3A3C), Hot("open")));
             TextRenderer.DrawText(g, "\uE8A7", fIconSmall, arrow, Pal(0xC7C7CC), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
@@ -1017,7 +1050,7 @@ namespace ClaudeNotifier.Ui {
             int bx = area.X + pad, by = bar.Y + theme.S(10), bhh = theme.S(30);
             if (it.Actions.Length == 0) {
                 TextRenderer.DrawText(g, it.State == "working" ? "Claude работает — ответить можно, когда он закончит." : "Сейчас Claude не ждёт ответа.", fSmall,
-                    new Rectangle(bx, bar.Y, area.Width - pad * 2, barH), theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                    new Rectangle(bx, bar.Y, area.Width - pad * 2, barH), MutedC, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }
             foreach (string a in it.Actions) {
                 string[] p = a.Split('|');
@@ -1052,13 +1085,13 @@ namespace ClaudeNotifier.Ui {
         void PaintMain(Graphics g, Rectangle r) {
             NotchItem it = Selected;
             if (it != null) {
-                if (hover == "answer") Draw.Fill(g, r, theme.S(18), Pal(0x1C1C1F));
+                if (hover == "answer") Draw.Fill(g, r, theme.S(18), Color.FromArgb(Light ? 10 : 9, Fg));   // наведение — лёгкая подсветка поверх материала
                 Hit(r, "answer");   // щелчок по карточке — полный ответ и варианты ответа
             }
             if (it == null) {
                 PaintFace(g, new RectangleF(r.X + theme.S(18), r.Y + (r.Height - theme.S(64)) / 2f, theme.S(84), theme.S(64)), null, false, true);
                 TextRenderer.DrawText(g, "Сеансов нет", fTitle, new Rectangle(r.X + theme.S(120), r.Y, r.Width - theme.S(130), r.Height / 2), Fg, TextFormatFlags.Bottom | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, "Начните работу в Claude Code — сеанс появится здесь.", fSmall, new Rectangle(r.X + theme.S(120), r.Y + r.Height / 2 + theme.S(4), r.Width - theme.S(130), r.Height / 2), theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, "Начните работу в Claude Code — сеанс появится здесь.", fSmall, new Rectangle(r.X + theme.S(120), r.Y + r.Height / 2 + theme.S(4), r.Width - theme.S(130), r.Height / 2), MutedC, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
                 return;
             }
             PaintDropRing(g, new RectangleF(r.X, r.Y, r.Width, r.Height), it.Id);
@@ -1067,26 +1100,50 @@ namespace ClaudeNotifier.Ui {
             if (it.Actions.Length > 0 && r.Height < theme.S(150)) { fw = theme.S(66); fh = theme.S(50); }
             PaintFace(g, FlyRect(it, new RectangleF(r.X + theme.S(16), r.Y + theme.S(16), fw, fh)), it, true, true);
             int tx = r.X + theme.S(16) + fw + theme.S(16), tw = r.Right - tx - theme.S(44);
-            int y = r.Y + theme.S(14);
+            int y = r.Y + theme.S(12);   // сетка 4 px (R-4)
+            // Заголовок — крупнее остального (Display 14 pt, R-3): имя сеанса читается первым.
             // Строка заголовка — до плашки «ждёт …» (с отступом), а не под неё.
             int rowW = waitW > 0 ? Math.Max(theme.S(60), r.Right - theme.S(50) - waitW - theme.S(12) - tx) : tw;
-            int titleW = Math.Min(rowW, TextRenderer.MeasureText(it.Title, fTitle).Width);
-            TextRenderer.DrawText(g, it.Title, fTitle, new Rectangle(tx, y, titleW + 2, theme.S(22)), Fg, TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
-            bool metaInTitle = !string.IsNullOrEmpty(it.Meta) && titleW + theme.S(10) + TextRenderer.MeasureText(it.Meta, fBody).Width <= rowW;
+            int titleW = Math.Min(rowW, TextRenderer.MeasureText(it.Title, fCard).Width);
+            TextRenderer.DrawText(g, it.Title, fCard, new Rectangle(tx, y, titleW + 2, theme.S(28)), Fg, TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+            bool metaInTitle = !string.IsNullOrEmpty(it.Meta) && titleW + theme.S(12) + TextRenderer.MeasureText(it.Meta, fBody).Width <= rowW;
             if (metaInTitle)
-                TextRenderer.DrawText(g, it.Meta, fBody, new Rectangle(tx + titleW + theme.S(10), y + theme.S(2), rowW - titleW - theme.S(10), theme.S(22)), theme.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            y += theme.S(24);
+                TextRenderer.DrawText(g, it.Meta, fBody, new Rectangle(tx + titleW + theme.S(12), y, rowW - titleW - theme.S(12), theme.S(28)), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+            y += theme.S(28);
             float d = theme.S(7);
-            using (SolidBrush b = new SolidBrush(TrayDot.ColorFor(it.State))) g.FillEllipse(b, tx, y + theme.S(10) - d / 2, d, d);
+            GlowDot(g, tx + d / 2, y + theme.S(10), d, TrayDot.ColorFor(it.State));   // точка статуса со свечением
             // «Терминал / Приложение» не поместилось рядом с названием — в строку статуса.
             string stateLine = metaInTitle || string.IsNullOrEmpty(it.Meta) ? it.StateText : it.StateText + "  \u00B7  " + it.Meta;
-            TextRenderer.DrawText(g, stateLine, fBody, new Rectangle(tx + theme.S(13), y, tw - theme.S(13), theme.S(20)), Pal(0xAEAEB2), TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            SwapText(g, "main:state", stateLine, fBody, new Rectangle(tx + theme.S(13), y, tw - theme.S(13), theme.S(20)), Pal(0xAEAEB2), TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);   // статус сменился — перетекает
             y += theme.S(24);
             string body = !string.IsNullOrEmpty(it.RequestTitle) ? it.RequestTitle : it.Preview;
             int lines = 2;
             int bottomReserve = it.Actions.Length > 0 ? theme.S(40) : theme.S(28);
             int bh = Math.Max(0, Math.Min(r.Bottom - bottomReserve - y, TextRenderer.MeasureText("Ag", fSmall).Height * lines));
-            if (!string.IsNullOrEmpty(body) && bh > 0)
+            // Карточка вытянулась рядом с высокой страницей — под маскотом на всю ширину полный ответ, за ним лента
+            // сеанса: свободное место заполнено, а не пустует.
+            bool tall = r.Height > theme.S(220);
+            if (tall) {
+                int fy = Math.Max(y + theme.S(4), r.Y + theme.S(16) + fh + theme.S(14));
+                Rectangle ta = new Rectangle(r.X + theme.S(16), fy, r.Width - theme.S(32), r.Bottom - bottomReserve - theme.S(12) - fy);
+                if (ta.Height > theme.S(20)) {
+                    using (Pen sep = new Pen(Pal(0x2C2C2E))) g.DrawLine(sep, ta.X, ta.Y - theme.S(7), ta.Right, ta.Y - theme.S(7));
+                    string full = AnswerText(it);
+                    TextFormatFlags wf = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+                    int th = TextRenderer.MeasureText(full, fBody, new Size(ta.Width, int.MaxValue), wf).Height;
+                    Region oldClip = g.Clip;
+                    g.SetClip(ta, CombineMode.Intersect);
+                    if (th <= ta.Height) {
+                        TextRenderer.DrawText(g, full, fBody, new Rectangle(ta.X, ta.Y, ta.Width, th + theme.S(2)), Pal(0xD1D1D6), wf);
+                        PaintFeed(g, it, ta.X, ta.Y + th, ta.Width);   // что сеанс делал — сколько поместится
+                    } else {
+                        int lh = TextRenderer.MeasureText("Ag", fBody).Height, fit = Math.Max(1, ta.Height / lh) * lh;
+                        TextRenderer.DrawText(g, full, fBody, new Rectangle(ta.X, ta.Y, ta.Width, fit), Pal(0xD1D1D6), wf | TextFormatFlags.EndEllipsis);
+                    }
+                    g.Clip = oldClip; oldClip.Dispose();
+                }
+            }
+            if (!tall && !string.IsNullOrEmpty(body) && bh > 0)
                 TextRenderer.DrawText(g, body, fSmall, new Rectangle(tx, y, tw + theme.S(30), bh), Pal(0x98989D), TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl);
             if (it.Actions.Length > 0) {
                 int bx = r.X + theme.S(16), by = r.Bottom - theme.S(38), bhh = theme.S(28);
@@ -1100,15 +1157,20 @@ namespace ClaudeNotifier.Ui {
                     Hit(br, "act:" + id);
                     bx += bw + theme.S(6);
                 }
-                bx += PaintAllowAll(g, it, bx, by, bhh, r.Right - theme.S(12));
+                int aw = PaintAllowAll(g, it, bx, by, bhh, r.Right - theme.S(12));
+                // Узкая карточка: «Разрешить все» — строкой выше, под маскотом.
+                if (aw == 0) PaintAllowAll(g, it, r.X + theme.S(16), by - bhh - theme.S(6), bhh, r.Right - theme.S(12));
             } else {
-                string open = !string.IsNullOrEmpty(it.Changes) || it.Queued > 0 ? "Ответ  \u203A" : "Полный ответ  \u203A";   // есть капсулы — короче
-                Rectangle or = new Rectangle(tx, r.Bottom - theme.S(32), TextRenderer.MeasureText(open, fBold).Width, theme.S(22));
-                TextRenderer.DrawText(g, open, fBold, or, hover == "answer" ? Fg : Pal(0xD1D1D6), TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-                // Изменения в файлах и очередь заданий — капсулы-ссылки рядом.
-                int cx = or.Right + theme.S(14);
-                if (!string.IsNullOrEmpty(it.Changes)) cx += PaintLinkChip(g, cx, or.Y, r.Right - theme.S(12), "page:changes", "\uE70F", it.Changes, Pal(0x30D158));
-                if (it.Queued > 0) PaintLinkChip(g, cx, or.Y, r.Right - theme.S(12), "page:queue", "\uE8FD", "Очередь: " + it.Queued, theme.Accent);
+                bool chips = !string.IsNullOrEmpty(it.Changes) || it.Queued > 0;
+                int oy = r.Bottom - theme.S(32), cx = r.X + theme.S(16);
+                // Изменения в файлах и очередь заданий — капсулы-ссылки внизу от левого края (под маскотом);
+                // «Ответ ›» — после них, если осталось место (вся карточка и так открывает ответ).
+                if (!string.IsNullOrEmpty(it.Changes)) cx += PaintLinkChip(g, cx, oy, r.Right - theme.S(12), "page:changes", "", it.Changes, Pal(0x30D158));
+                if (it.Queued > 0) cx += PaintLinkChip(g, cx, oy, r.Right - theme.S(12), "page:queue", "", "Очередь: " + it.Queued, theme.Accent);
+                string open = chips ? "Ответ  ›" : "Полный ответ  ›";
+                int ox = chips ? cx + theme.S(6) : (tall ? r.X + theme.S(16) : tx), ow = TextRenderer.MeasureText(open, fBold).Width;
+                if (ox + ow <= r.Right - theme.S(12))
+                    TextRenderer.DrawText(g, open, fBold, new Rectangle(ox, oy, ow, theme.S(22)), hover == "answer" ? Fg : Pal(0xD1D1D6), TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
             Rectangle arrow = new Rectangle(r.Right - theme.S(36), r.Y + theme.S(10), theme.S(26), theme.S(26));
             Draw.Fill(g, arrow, arrow.Height / 2f, Draw.Mix(Pal(0x2C2C2E), Pal(0x3A3A3C), Hot("open")));
@@ -1169,7 +1231,7 @@ namespace ClaudeNotifier.Ui {
                     if (x != r.X + pad) { x = r.X + pad; y += chH + gap; }   // группа — с новой строки
                     if (y + labelH + chH <= r.Bottom - pad + 1) {
                         TextRenderer.DrawText(g, string.IsNullOrEmpty(it.Group) ? "Этот ПК" : it.Group, fSmall,
-                            new Rectangle(x + theme.S(6), y, r.Width - pad * 2, labelH), theme.Muted,
+                            new Rectangle(x + theme.S(6), y, r.Width - pad * 2, labelH), MutedC,
                             TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
                     }
                     y += labelH;
@@ -1191,7 +1253,7 @@ namespace ClaudeNotifier.Ui {
                 bool hot = hover == "item:" + it.Id || hover == "remove:" + it.Id;
                 float chipH = Math.Max(Hot("item:" + it.Id), Hot("remove:" + it.Id)), chipP = Press("item:" + it.Id);
                 RectangleF chipR = RectangleF.Inflate(chip, -chipP * theme.S(1.5f), -chipP * theme.S(1.5f));
-                Draw.Fill(g, chipR, chipR.Height / 2f, Draw.Mix(Pal(0x1F1F21), Pal(0x2C2C2E), chipH));
+                Surface(g, chipR, chipR.Height / 2f, Draw.Mix(Pal(0x1E1E21), Pal(0x2A2A2E), chipH), 1f);
                 PaintWaitTint(g, chipR, it);
                 PaintDropRing(g, chipR, it.Id);
                 float fh = chH * 0.62f, fw = fh * 1.3f;
@@ -1217,16 +1279,16 @@ namespace ClaudeNotifier.Ui {
                 int tr = tright - tx - (sub ? waitW : 0);
                 TextRenderer.DrawText(g, it.Title, fBold, new Rectangle(nameX, nameY, tright - nameX, nameH), Pal(0xE5E5EA),
                     (sub ? TextFormatFlags.Bottom : TextFormatFlags.VerticalCenter) | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
-                if (sub) TextRenderer.DrawText(g, it.StateText, fSmall, new Rectangle(tx, chip.Y + theme.S(21), tr, theme.S(15)),
-                    it.State == "permission" || it.State == "error" ? TrayDot.ColorFor(it.State) : theme.Muted,
+                if (sub) SwapText(g, "chip:" + it.Id, it.StateText, fSmall, new Rectangle(tx, chip.Y + theme.S(21), tr, theme.S(15)),
+                    it.State == "permission" || it.State == "error" ? StateTextColor(it.State) : MutedC,
                     TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
                 Hit(chip, "item:" + it.Id);
                 Hit(xr, "remove:" + it.Id);   // добавлен позже — важнее плашки
                 shown++;
                 if (x == r.X + pad && !oneCol) x += colW + gap; else { x = r.X + pad; y += chH + gap; }
             }
-            if (total == 0) TextRenderer.DrawText(g, SearchActive && search.Length > 0 ? "Ничего не найдено" : "Других сеансов нет", fBody, r, theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            else if (shown < total) TextRenderer.DrawText(g, "ещё " + (total - shown), fSmall, new Rectangle(r.X, r.Bottom - theme.S(22), r.Width - pad, theme.S(18)), theme.Muted, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+            if (total == 0) PaintOthersEmpty(g, r, SearchActive && search.Length > 0);   // маскот спит или ищет (R-6, NotchMaterial.cs)
+            else if (shown < total) TextRenderer.DrawText(g, "ещё " + (total - shown), fSmall, new Rectangle(r.X, r.Bottom - theme.S(22), r.Width - pad, theme.S(18)), MutedC, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
         }
 
         // --- Страницы-списки: «Статистика», «Устройства», «Настройки» ---
@@ -1284,7 +1346,7 @@ namespace ClaudeNotifier.Ui {
             Region old = g.Clip;
             g.SetClip(area, CombineMode.Intersect);   // сужаем, а не заменяем: при сворачивании строки режутся формой шторки
             int y = area.Y - scroll;
-            if (rows.Length == 0) TextRenderer.DrawText(g, "Загружаю…", fBody, area, theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (rows.Length == 0) TextRenderer.DrawText(g, "Загружаю…", fBody, area, MutedC, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             int vi = 0;
             foreach (NotchRow row in rows) {
                 int h = RowHeight(row, area.Width);
@@ -1308,16 +1370,16 @@ namespace ClaudeNotifier.Ui {
 
         void PaintRow(Graphics g, NotchRow row, Rectangle r, Rectangle area) {
             if (row.Kind == "header") {
-                TextRenderer.DrawText(g, row.Title.ToUpperInvariant(), fHeader, new Rectangle(r.X + theme.S(6), r.Y + theme.S(8), r.Width, r.Height - theme.S(8)), theme.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g, row.Title.ToUpperInvariant(), fHeader, new Rectangle(r.X + theme.S(6), r.Y + theme.S(8), r.Width, r.Height - theme.S(8)), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 return;
             }
             if (row.Kind == "note") {
-                TextRenderer.DrawText(g, row.Title, fSmall, new Rectangle(r.X + theme.S(6), r.Y, r.Width - theme.S(8), r.Height), theme.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, row.Title, fSmall, new Rectangle(r.X + theme.S(6), r.Y, r.Width - theme.S(8), r.Height), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
                 return;
             }
             string hitId = row.Kind == "switch" || row.Kind == "choice" ? "set:" + row.Key : (row.Kind == "button" || row.Kind == "link" ? "row:" + row.Key : null);
             bool hot = hitId != null && hover == hitId;
-            Draw.Fill(g, r, theme.S(14), Draw.Mix(Draw.Mix(Pal(0x161618), Pal(0x222225), Hot(hitId)), Pal(0x111113), Press(hitId)));
+            Surface(g, r, theme.S(14), Draw.Mix(Draw.Mix(Pal(0x18181B), Pal(0x232327), Hot(hitId)), Pal(0x111113), Press(hitId)), 0.5f);
             PaintRipple(g, hitId, r, theme.S(14));
             if (row.Kind == "chart") { PaintChart(g, row, r); return; }
             if (row.Kind == "timeline") { PaintTimeline(g, row, r); return; }   // NotchJuice.cs
@@ -1358,10 +1420,10 @@ namespace ClaudeNotifier.Ui {
                 rightW = r.Right - pad - bx;
             } else if (row.Kind == "link") {
                 int cw = theme.S(14);
-                TextRenderer.DrawText(g, "\u203A", fTitle, new Rectangle(r.Right - pad - cw, r.Y, cw, r.Height), Draw.Mix(Pal(0x6E6E73), Fg, Hot(hitId) * 0.6f),
+                TextRenderer.DrawText(g, "\u203A", fTitle, new Rectangle(r.Right - pad - cw, r.Y, cw, r.Height), Draw.Mix(HintC, Fg, Hot(hitId) * 0.6f),
                     TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
                 int vw = string.IsNullOrEmpty(row.Value) ? 0 : TextRenderer.MeasureText(row.Value, fSmall).Width + theme.S(4);
-                if (vw > 0) TextRenderer.DrawText(g, row.Value, fSmall, new Rectangle(r.Right - pad - cw - theme.S(6) - vw, r.Y, vw, r.Height), theme.Muted,
+                if (vw > 0) TextRenderer.DrawText(g, row.Value, fSmall, new Rectangle(r.Right - pad - cw - theme.S(6) - vw, r.Y, vw, r.Height), MutedC,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 rightW = cw + theme.S(10) + vw;
             } else if (!string.IsNullOrEmpty(row.Value)) {
@@ -1388,7 +1450,7 @@ namespace ClaudeNotifier.Ui {
                 int ty0 = r.Y + (r.Height - blockH) / 2;
                 Rectangle tr = new Rectangle(tx, ty0, tw, theme.S(20)), sr = new Rectangle(tx, ty0 + theme.S(20), tw, subH);
                 TextRenderer.DrawText(g, row.Title, fBold, tr, Fg, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(g, row.Subtitle, fSmall, sr, theme.Muted, TextFormatFlags.NoPrefix | (two ? TextFormatFlags.WordBreak : TextFormatFlags.SingleLine) | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, row.Subtitle, fSmall, sr, MutedC, TextFormatFlags.NoPrefix | (two ? TextFormatFlags.WordBreak : TextFormatFlags.SingleLine) | TextFormatFlags.EndEllipsis);
                 Tip(Rectangle.Intersect(tr, area), row.Title, fBold);
                 Tip(Rectangle.Intersect(sr, area), row.Subtitle, fSmall);
             }
@@ -1409,9 +1471,9 @@ namespace ClaudeNotifier.Ui {
                 bool hi = i == row.Highlight;
                 Draw.Fill(g, new RectangleF(cx - bw / 2, bottom - h, bw, h), theme.S(5), hi ? theme.Accent : Pal(0x3A3A3C));
                 if (i < row.ValueLabels.Length && row.Values[i] > 0)
-                    TextRenderer.DrawText(g, row.ValueLabels[i], fSmall, new Rectangle((int)(cx - slot / 2), (int)(bottom - h) - valueH, (int)slot, valueH), hi ? Fg : theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                    TextRenderer.DrawText(g, row.ValueLabels[i], fSmall, new Rectangle((int)(cx - slot / 2), (int)(bottom - h) - valueH, (int)slot, valueH), hi ? Fg : MutedC, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 if (i < row.Labels.Length)
-                    TextRenderer.DrawText(g, row.Labels[i], hi ? fBold : fSmall, new Rectangle((int)(cx - slot / 2), bottom + theme.S(4), (int)slot, labelH), hi ? Fg : theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                    TextRenderer.DrawText(g, row.Labels[i], hi ? fBold : fSmall, new Rectangle((int)(cx - slot / 2), bottom + theme.S(4), (int)slot, labelH), hi ? Fg : MutedC, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }
         }
 
@@ -1445,6 +1507,7 @@ namespace ClaudeNotifier.Ui {
             if (!Expanded || SessionPage) return;
             int target; scrolls.TryGetValue(Page, out target);
             scrolls[Page] = Math.Max(0, Math.Min(target - e.Delta / 120 * theme.S(64), Math.Max(0, contentHeight - viewHeight)));
+            if (contentHeight > viewHeight) Cue("scroll", e.Delta < 0 ? 1f : -1f);   // глаза бегут за прокруткой
             WakeUi();
             Invalidate();
         }
@@ -1476,7 +1539,7 @@ namespace ClaudeNotifier.Ui {
             string id = sel != null ? sel.Id : "";
             EventHandler<NotchEventArgs> h = Command;
             if (hit.StartsWith("section:")) {
-                int si; if (int.TryParse(hit.Substring(8), out si)) { if (si != SettingsSection) { SnapPage(); MarkPageShown(false); } SettingsSection = si; ResetScroll("settings"); Invalidate(); }
+                int si; if (int.TryParse(hit.Substring(8), out si)) { if (si != SettingsSection) { SnapPage(); MarkPageShown(false); Cue("section"); } SettingsSection = si; ResetScroll("settings"); Invalidate(); }
                 return;
             }
             if (hit.StartsWith("page:")) {
@@ -1487,6 +1550,7 @@ namespace ClaudeNotifier.Ui {
                 return;
             }
             if (hit == "mascot") { MascotClick(); return; }
+            if (hit == "sound") Cue(SoundOff ? "sound-on" : "sound-off");   // выключили звук — «тсс», включили — подпрыгнул
             if (ExtraClick(hit, p)) return;
             if (hit == "reply-field") {
                 replyOn = true; searchOn = false;
@@ -1518,13 +1582,18 @@ namespace ClaudeNotifier.Ui {
             }
             else if (hit.StartsWith("row:")) {
                 kind = "row";
+                CompanionReact("ok");   // нажали кнопку в строке — помощник кивает
                 string rest = hit.Substring(4);
                 int c = rest.IndexOf(':');
                 if (c >= 0) { id = rest.Substring(0, c); action = rest.Substring(c + 1); } else { id = rest; }
             }
             else if (hit == "open-text") kind = "open";
             // Тумблер переключается сразу (трей запишет настройку и пришлёт строки заново).
-            if (kind == "set") foreach (NotchRow row in Rows(Page)) if (row.Key == id && row.Kind == "switch") { row.On = !row.On; Invalidate(); }
+            if (kind == "set") foreach (NotchRow row in Rows(Page)) {
+                if (row.Key != id) continue;
+                if (row.Kind == "switch") { row.On = !row.On; Invalidate(); CompanionReact(row.On ? "ok" : "off"); }   // помощник: включили — рад, выключили — жмурится
+                else if (row.Kind == "choice") CompanionReact("look");                                             // заглядывает в список
+            }
             if (h != null) h(this, new NotchEventArgs(kind, id, action, p));
         }
 
@@ -1699,9 +1768,9 @@ namespace ClaudeNotifier.Ui {
             Theme t = View.Theme;
             if (!View.Expanded) return CollapsedSize();
             if (View.Page == "home") return new Size(ExpandedWidth("home"), t.S(232));
-            int W = ExpandedWidth(View.Page);
+            int W = ExpandedWidth(View.Page), rw = View.SplitRightWidth(W);   // страницы — в правой части
             int top = t.S(10) + t.S(34) + t.S(12) + t.S(14);
-            int content = View.Page == "answer" ? View.AnswerContentHeight(W - t.S(28)) : View.ContentHeight(View.Page, W - t.S(28));
+            int content = View.Page == "answer" ? View.AnswerContentHeight(rw) : View.ContentHeight(View.Page, rw);
             int h = Math.Max(t.S(View.Page == "answer" ? 232 : 320), Math.Min(top + content, t.S(600)));
             return new Size(W, Math.Min(h, ScreenBounds.Height - t.S(40)));
         }
@@ -1710,7 +1779,7 @@ namespace ClaudeNotifier.Ui {
         // страницы меняется только высота, кнопки не съезжают. На узком мониторе — не шире экрана.
         int ExpandedWidth(string page) {
             Theme t = View.Theme;
-            int w = t.S(900);
+            int w = t.S(1080);   // карточка сеанса слева + страница справа
             if (ScreenBounds.Width > 0) w = Math.Min(w, Math.Max(t.S(760), ScreenBounds.Width - t.S(40)));
             return w;
         }
@@ -1727,6 +1796,8 @@ namespace ClaudeNotifier.Ui {
             bool changed = View.Expanded != expanded;
             if (changed) View.CalmForMorph(expanded);   // раскрытие — маскоты рады вас видеть; без подскоков и наклонов
             View.Expanded = expanded;
+            // Раскрыта — точный таймер (1 мс): кадры по 16 мс ровно, а не 15,6 / 31 вперемешку.
+            if (expanded != preciseHeld) { preciseHeld = expanded; Native.TimerPrecise(expanded); }
             if (expanded) { expandedAt = DateTime.UtcNow; if (!string.IsNullOrEmpty(page)) View.Page = page; }
             Size s = SizeFor();
             Theme t = View.Theme;
@@ -1873,7 +1944,8 @@ namespace ClaudeNotifier.Ui {
             View.Invalidate(Rectangle.Inflate(Rectangle.Round(RectangleF.Union(before, View.ShapeRect)), 2, 2));
         }
 
-        protected override void Dispose(bool disposing) { running = false; if (disposing) { if (spring.Enabled) Native.TimerPrecise(false); spring.Dispose(); outside.Dispose(); if (surface != null) surface.Dispose(); } base.Dispose(disposing); }
+        bool preciseHeld;
+        protected override void Dispose(bool disposing) { running = false; if (disposing) { if (spring.Enabled) Native.TimerPrecise(false); if (preciseHeld) { preciseHeld = false; Native.TimerPrecise(false); } spring.Dispose(); outside.Dispose(); if (surface != null) surface.Dispose(); } base.Dispose(disposing); }
     }
 
     // Поток шторки: своё окно и свой цикл сообщений. Все вызовы из трея — через Post (BeginInvoke) в поток шторки;
@@ -2019,6 +2091,7 @@ namespace ClaudeNotifier.Ui {
         public static void SetUpdate(bool on) { Post(delegate (NotchForm f) { if (f.View.UpdateAvailable != on) { f.View.UpdateAvailable = on; f.View.Invalidate(); } }); }
         public static void Notice(string text, int ms) { Post(delegate (NotchForm f) { if (f.View.Expanded) f.View.Notice(text, ms); else f.View.StartPeek(text, null, ms); }); }
         public static void React(string id, string kind) { Post(delegate (NotchForm f) { f.View.React(id, kind); }); }
+        public static void CompanionReact(string kind) { Post(delegate (NotchForm f) { f.View.CompanionReact(kind); }); }
         // Уровень маскота: сколько задач выполнено (xp) и сколько нужно до следующего (next); LevelUp — салют и «выдох».
         public static void SetLevel(int level, int xp, int next) { NotchView.MascotLevel = Math.Max(1, level); NotchView.LevelXp = xp; NotchView.LevelNext = next; }
         public static void LevelUp(int level, string text) { Post(delegate (NotchForm f) { f.View.LevelUp(level, text); }); }

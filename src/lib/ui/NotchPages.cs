@@ -23,7 +23,7 @@ namespace ClaudeNotifier.Ui {
         void PaintTimeline(Graphics g, NotchRow row, Rectangle r) {
             int pad = theme.S(16);
             TextRenderer.DrawText(g, row.Title, fBold, new Rectangle(r.X + pad, r.Y + theme.S(10), r.Width - pad * 2, theme.S(20)), Fg, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            TextRenderer.DrawText(g, row.Subtitle, fSmall, new Rectangle(r.X + pad, r.Y + theme.S(30), r.Width - pad * 2, theme.S(18)), theme.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, row.Subtitle, fSmall, new Rectangle(r.X + pad, r.Y + theme.S(30), r.Width - pad * 2, theme.S(18)), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             // Отрезки: "полоса|от|до|статус" (минуты от полуночи).
             double nowMin = row.Values.Length > 0 ? row.Values[0] : DateTime.Now.TimeOfDay.TotalMinutes;
             double minFrom = nowMin;
@@ -43,7 +43,7 @@ namespace ClaudeNotifier.Ui {
                     float x = X(h * 60);
                     g.DrawLine(grid, x, top - theme.S(4), x, top + lanes * laneH - theme.S(6));
                     if (((int)h - (int)h0) % step == 0)
-                        TextRenderer.DrawText(g, ((int)h % 24).ToString("00") + ":00", fSmall, new Rectangle((int)x - theme.S(24), top + lanes * laneH - theme.S(4), theme.S(48), theme.S(16)), Pal(0x6E6E73), TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, ((int)h % 24).ToString("00") + ":00", fSmall, new Rectangle((int)x - theme.S(24), top + lanes * laneH - theme.S(4), theme.S(48), theme.S(16)), HintC, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
                 }
             }
             // Прорисовка слева направо при открытии страницы.
@@ -79,7 +79,7 @@ namespace ClaudeNotifier.Ui {
             foreach (string[] it in legend) {
                 int tw = TextRenderer.MeasureText(it[1], fSmall).Width;
                 lx -= tw;
-                TextRenderer.DrawText(g, it[1], fSmall, new Point(lx, ly2), theme.Muted, TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, it[1], fSmall, new Point(lx, ly2), MutedC, TextFormatFlags.NoPrefix);
                 lx -= theme.S(12);
                 using (SolidBrush b = new SolidBrush(TimelineColor(it[0]))) g.FillEllipse(b, lx, ly2 + theme.S(4), theme.S(8), theme.S(8));
                 lx -= theme.S(10);
@@ -92,7 +92,7 @@ namespace ClaudeNotifier.Ui {
         void PaintReport(Graphics g, Rectangle area) {
             int lw = Math.Min(theme.S(250), area.Width / 3);
             Rectangle left = new Rectangle(area.X, area.Y, lw, area.Height), right = new Rectangle(area.X + lw + theme.S(14), area.Y, area.Width - lw - theme.S(14), area.Height);
-            Draw.Fill(g, left, theme.S(18), Pal(0x161618));
+            Surface(g, left, theme.S(18), Pal(0x161618), 0f);
             double t = Animate ? PageShownSeconds : 10;
             float tt = Animate ? T : 0f;
             if (Animate) WakeUi();

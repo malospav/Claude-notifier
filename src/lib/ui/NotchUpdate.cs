@@ -212,7 +212,7 @@ namespace ClaudeNotifier.Ui {
             float t = Animate ? (float)(DateTime.UtcNow - updBorn).TotalSeconds : 0f;   // «меньше движения» — всё на месте
             double since = Animate ? (DateTime.UtcNow - updPhaseAt).TotalSeconds : 10;
             Color bg = Pal(0x161618);
-            Draw.Fill(g, area, theme.S(18), bg);
+            Surface(g, area, theme.S(18), bg, 0f);
             Region oldClip = g.Clip; g.SetClip(area, CombineMode.Intersect);
             GraphicsState all = g.Save();
 
@@ -248,7 +248,7 @@ namespace ClaudeNotifier.Ui {
                 }
                 using (SolidBrush b = new SolidBrush(dc)) g.FillEllipse(b, sx, sy, dd, dd);
                 int lw = UpdLabelW(UpdSteps[i]), lh = theme.S(18);
-                TextRenderer.DrawText(g, UpdSteps[i], fSmall, new Rectangle((int)(sx + dd + theme.S(6)), (int)(sy + dd / 2 - lh / 2f), lw + theme.S(4), lh), doneStep || now ? Pal(0xE5E5EA) : Pal(0x6E6E73),
+                TextRenderer.DrawText(g, UpdSteps[i], fSmall, new Rectangle((int)(sx + dd + theme.S(6)), (int)(sy + dd / 2 - lh / 2f), lw + theme.S(4), lh), doneStep || now ? Pal(0xE5E5EA) : HintC,
                     TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoClipping);
                 sx += dd + theme.S(6) + lw + theme.S(16);
             }
@@ -276,7 +276,7 @@ namespace ClaudeNotifier.Ui {
                 }
             }
             string under = ((int)Math.Round(pos * 100)) + " %";
-            TextRenderer.DrawText(g, under, fSmall, new Rectangle((int)(bx - theme.S(40)), (int)(groundY + trackH + theme.S(6)), theme.S(80), theme.S(18)), theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, under, fSmall, new Rectangle((int)(bx - theme.S(40)), (int)(groundY + trackH + theme.S(6)), theme.S(80), theme.S(18)), MutedC, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
 
             // Финишный флажок в клетку, развевается.
             float fx = x1 + theme.S(18), fTop = groundY - theme.S(84);

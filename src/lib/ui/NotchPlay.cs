@@ -65,6 +65,15 @@ namespace ClaudeNotifier.Ui {
             WakePlay();
         }
 
+        // Отклик на ваши действия в меню справа даёт маскот карточки сеанса слева: включили, нажали, задание ушло — радуется;
+        // лимит на исходе — переживает. Выключили или открыли список — без прыжков.
+        public void CompanionReact(string kind) {
+            NotchItem s = Selected;
+            if (kind == "ok") Approve();                                   // кивок и галочка
+            else if (kind == "joy" || kind == "nervous") React(s != null ? s.Id : "", kind);
+            else Cue(kind);                                                 // off — жмурится, look — заглядывает (NotchCue.cs)
+        }
+
         public string ReactionOf(string id) {
             KeyValuePair<string, DateTime> r;
             if (reactions.TryGetValue(id ?? "", out r) && Since(r.Value) < 2.5) return r.Key;

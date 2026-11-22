@@ -85,7 +85,7 @@ namespace ClaudeNotifier.Ui {
             if (hover == "mascot" && !dragging) {
                 if (c != hoverPt) { hoverPt = c; hoverStillSince = now; }
             } else hoverStillSince = DateTime.MinValue;
-            return SaidHello || Dizzy || Greeting || Since(okAt) < 1.3 || Since(keyAt) < 1.6 || Since(trickAt) < 0.8 || Sniffing;
+            return SaidHello || Dizzy || Greeting || Since(okAt) < 1.3 || Since(keyAt) < 1.6 || Since(trickAt) < 0.8 || Sniffing || CueActive;
         }
 
         bool Sniffing { get { return hoverStillSince != DateTime.MinValue && Since(hoverStillSince) > 1.0 && pet < 0.2f && !Dizzy && !Morphing && !FlyActive && Since(openedAt) > 1.5; } }
@@ -122,6 +122,7 @@ namespace ClaudeNotifier.Ui {
         // Настроение главного маскота от ваших действий (из PlayMood).
         void UserMood(CatMood md, RectangleF face) {
             if (!Animate) return;
+            CueMood(md, face);   // отклик на действия в шторке и настроение страницы (NotchCue.cs); ниже — поверх него
             double h = Since(helloAt);
             if (h < 1.6) {
                 float b = (float)Math.Sin(Math.PI * h / 1.6);
