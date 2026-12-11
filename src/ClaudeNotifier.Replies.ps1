@@ -116,12 +116,15 @@ function Add-NotifierCardRequest {
         $Card.Tag = @{ Session = $Session; Request = $req }
         return
     }
-    # Быстрый ответ — только если Claude в конце ответа что-то спросил; иначе кнопки «Да / Нет» ни к чему.
-    if ($script:Pending.Replies.ContainsKey($sid) -and [string]$Session.state -eq 'waiting' -and (Test-NotifierSessionAsks -Session $Session -Fallback ([string]$Session.preview))) {
+    # Claude закончил и Notifier ждёт ответа (хук Stop) — ответить текстом можно всегда; кнопки «Да / Нет» —
+    # только если Claude в конце что-то спросил.
+    if ($script:Pending.Replies.ContainsKey($sid) -and [string]$Session.state -eq 'waiting') {
         $Card.RequestTitle = 'Быстрый ответ'
         $acts = @()
-        $i = 0
-        foreach ($q in (Get-NotifierQuickReplyTexts)) { $acts += "reply:$i|$q|secondary"; $i++ }
+        if (Test-NotifierSessionAsks -Session $Session -Fallback ([string]$Session.preview)) {
+            $i = 0
+            foreach ($q in (Get-NotifierQuickReplyTexts)) { $acts += "reply:$i|$q|secondary"; $i++ }
+        }
         $acts += 'reply-custom|Ответить…|primary'
         $Card.Actions = [string[]]$acts
     }

@@ -34,6 +34,7 @@ namespace ClaudeNotifier.Ui {
         public bool CanQueue;            // сеанс этого ПК занят — задание можно поставить в очередь (поле ответа)
         public int Queued;               // заданий в очереди
         public string Changes = "";      // изменения в файлах: «3 файла · +120 −14» (' — не менял)
+        public string NoReply = "";      // ответить отсюда нельзя — почему и где отвечать
         public object Tag;
     }
 
@@ -1080,8 +1081,8 @@ namespace ClaudeNotifier.Ui {
             Rectangle bar = new Rectangle(area.X, area.Bottom - barH, area.Width, barH);
             int bx = area.X + pad, by = bar.Y + theme.S(10), bhh = theme.S(30);
             if (it.Actions.Length == 0) {
-                TextRenderer.DrawText(g, it.State == "working" ? "Claude работает — ответить можно, когда он закончит." : "Сейчас Claude не ждёт ответа.", fSmall,
-                    new Rectangle(bx, bar.Y, area.Width - pad * 2, barH), MutedC, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g, it.State == "working" ? "Claude работает — ответить можно, когда он закончит." : !string.IsNullOrEmpty(it.NoReply) ? it.NoReply : "Сейчас Claude не ждёт ответа.", fSmall,
+                    new Rectangle(bx, bar.Y + theme.S(4), area.Width - pad * 2, barH - theme.S(8)), MutedC, TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl);   // две строки: почему нельзя и где ответить
             }
             foreach (string a in it.Actions) {
                 string[] p = a.Split('|');

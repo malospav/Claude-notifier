@@ -43,7 +43,7 @@ function Get-NotifierDefaultConfig {
         # cliWaitSeconds: в CLI хук может выполняться до показа диалога — по умолчанию не ждём, чтобы не задерживать его.
         # remindMinutes: запрос висит без ответа — повторить уведомление через столько минут (до 3 раз; 0 — не напоминать).
         approvals       = @{ enabled = $true; waitSeconds = 600; cliWaitSeconds = 0; remindMinutes = 3 }
-        quickReplies    = @{ enabled = $true; minutes = 60; texts = @('Продолжай', 'Да', 'Нет') }   # texts — свои кнопки, 1–5 шт. до 40 знаков (в уведомлении Windows не больше 5)
+        quickReplies    = @{ enabled = $true; minutes = 240; texts = @('Продолжай', 'Да', 'Нет') }   # texts — свои кнопки, 1–5 шт. до 40 знаков (в уведомлении Windows не больше 5)
         showPrompt      = $false  # хранить начало запроса пользователя для подробностей сеанса (по умолчанию нет — приватность)
         context         = @{ enabled = $true; warnPercent = 85 }   # уведомление «контекст почти заполнен» (скоро автосжатие)
         hotkey          = @{ enabled = $true; keys = 'auto' }      # keys — сочетание (Get-NotifierHotKeyChoices); auto — Win+Shift+C, а если занято — Ctrl+Alt+C

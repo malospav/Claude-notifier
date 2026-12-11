@@ -397,6 +397,13 @@ function ConvertTo-NotifierNotchItem {
         if ($ask.Length -gt 90) { $ask = $ask.Substring(0, 89).TrimEnd() + [char]0x2026 }
         $it.Ask = $ask
     }
+    # Ответить отсюда нельзя — честно, почему и где отвечать (вместо «Claude не ждёт ответа»).
+    if ($it.Actions.Length -eq 0) {
+        $where = if ($Session.PSObject.Properties['device'] -and [string]$Session.device -ne '') { "в Claude на устройстве «$($Card.Section)»" } else { 'в окне Claude' }
+        $mins = [int](Get-NotifierConfig -DataRoot $script:TrayDataRoot).quickReplies.minutes
+        if ($it.State -eq 'permission') { $it.NoReply = "Запрос ждёт ответа $where $([char]0x2014) отсюда уже нельзя: Notifier ждёт решения не дольше часа." }
+        elseif ($it.State -eq 'waiting') { $it.NoReply = "Ответить отсюда можно $mins мин после того, как Claude закончил. Сейчас $([char]0x2014) только $where." }
+    }
     $it.Hint = Get-NotifierNotchHint -Session $Session -State $it.State -Title ([string]$Card.Title)
     $it.Pinned = [bool]$Card.Pinned
     $it.Project = if ($Session.PSObject.Properties['project']) { [string]$Session.project } else { '' }

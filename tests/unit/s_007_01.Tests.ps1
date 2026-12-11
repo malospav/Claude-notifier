@@ -526,7 +526,7 @@ Describe 's_007_01 · ответы на Mac' {
         (Invoke-NotifierHttpRequest -Request (New-Req POST '/api/mac/replywait' '{"session_id":"pc1"}' $mb) -Ctx $ctx).Status | Should -Be 403
         # Быстрый ответ: ожидание → ответ с телефона → хук Mac получает текст
         $w = Invoke-NotifierHttpRequest -Request (New-Req POST '/api/mac/replywait' '{"session_id":"m1"}' $mb) -Ctx $ctx
-        ($w.Body | ConvertFrom-Json).minutes | Should -Be 60
+        ($w.Body | ConvertFrom-Json).minutes | Should -Be 240
         (Invoke-NotifierHttpRequest -Request (New-Req GET '/api/mac/reply' '' $mb @{ session = 'm1' }) -Ctx $ctx).Status | Should -Be 204
         (Invoke-NotifierHttpRequest -Request (New-Req POST '/api/reply' '{"session":"m1","text":"Да, продолжай"}' $ph) -Ctx $ctx).Status | Should -Be 200
         $t = Invoke-NotifierHttpRequest -Request (New-Req GET '/api/mac/reply' '' $mb @{ session = 'm1' }) -Ctx $ctx

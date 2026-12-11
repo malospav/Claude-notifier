@@ -214,12 +214,12 @@ Describe 's_010_01 · трей: запросы в карточках' {
     It 'быстрый ответ: кнопки у сеанса, который ждёт; ответ записывается, сеанс работает' {
         [void](New-NotifierReplyWait -SessionId 'w' -Minutes 5 -DataRoot $script:TrayDataRoot)
         [void](Update-NotifierPending)
-        # Claude ничего не спросил — кнопок быстрого ответа нет (раньше «Да / Нет» висели под любым «Готово»)
+        # Claude ничего не спросил — кнопок «Да / Нет» нет, но ответить текстом можно (поле в карточке)
         $all = @(Get-NotifierSessions -DataRoot $script:TrayDataRoot)
         $w = @($all | Where-Object { $_.session_id -eq 'w' })[0]
         $w | Add-Member -NotePropertyName preview -NotePropertyValue 'Готово, всё закоммичено.' -Force
         $card = ConvertTo-NotifierSessionCard -Session $w
-        @($card.Actions | Where-Object { $_ -like 'reply*' }).Count | Should -Be 0
+        ($card.Actions -join ';') | Should -Be 'reply-custom|Ответить…|primary'
         # Спросил — кнопки есть
         $w.preview = 'Готово. Закоммитить и отправить?'
         Save-NotifierSessions -Sessions $all -DataRoot $script:TrayDataRoot
@@ -313,7 +313,7 @@ Describe 's_010_01 · настройки, автозапуск, мини-окн�
         New-Item -ItemType Directory $root -Force | Out-Null
         $c = Get-NotifierConfig -DataRoot $root
         $c.approvals.enabled | Should -Be $true; $c.approvals.waitSeconds | Should -Be 600; $c.approvals.cliWaitSeconds | Should -Be 0
-        $c.quickReplies.minutes | Should -Be 60; $c.showPrompt | Should -Be $false
+        $c.quickReplies.minutes | Should -Be 240; $c.showPrompt | Should -Be $false
         [IO.File]::WriteAllText((Join-Path $root 'config.json'), '{"approvals":{"enabled":false,"waitSeconds":5},"quickReplies":{"minutes":30},"showPrompt":true}', [Text.Encoding]::UTF8)
         $c = Get-NotifierConfig -DataRoot $root
         $c.approvals.enabled | Should -Be $false
