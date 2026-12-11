@@ -36,7 +36,7 @@ namespace ClaudeNotifier.Ui {
 
         // Реакция главного маскота. dir — для прокрутки: +1 вниз, −1 вверх.
         void Cue(string kind, float dir) {
-            if (!Animate || kind == null) return;
+            if (!Lively || kind == null) return;
             // Прокрутка колесом идёт сериями — продлеваем ту же реакцию, а не начинаем заново (иначе мигает).
             if (kind == "scroll" && cueKind == "scroll" && Since(cueAt) < CueLength("scroll")) { cueAt = DateTime.UtcNow.AddSeconds(-0.15); cueDir = dir; WakePlay(); return; }
             cueKind = kind; cueAt = DateTime.UtcNow; cueDir = dir;

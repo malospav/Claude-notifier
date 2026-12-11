@@ -252,7 +252,8 @@ function Get-NotifierSessionStateText {
     param([string]$State)
     # Своя таблица, а не переменная из Config.psm1: импортированная переменная обнуляется,
     # если Config перезагружают с -Force (так делают тесты).
-    $names = @{ working = 'Работает'; waiting = 'Ждёт ответа'; permission = 'Нужно разрешение'; error = 'Ошибка' }
+    # waiting — Claude закончил; если в конце ответа вопрос, карточка пишет «Ждёт вас» (ConvertTo-NotifierSessionCard).
+    $names = @{ working = 'Работает'; waiting = 'Готово'; permission = 'Нужно разрешение'; error = 'Ошибка' }
     if ($names.ContainsKey($State)) { return $names[$State] }
     return $State
 }

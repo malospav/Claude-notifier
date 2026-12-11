@@ -5,7 +5,7 @@ BeforeDiscovery {
     . $tray
 
     function New-Ev([string]$Type = 'done', [string]$Ts = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'")) {
-        return [pscustomobject]@{ v = 1; id = [guid]::NewGuid().ToString(); ts = $Ts; type = $Type; title = "T $Type"; preview = 'p' }
+        return [pscustomobject]@{ v = 1; id = [guid]::NewGuid().ToString(); ts = $Ts; type = $Type; title = "T $Type"; preview = 'Продолжить?' }   # «Готово» с вопросом — зовёт (без вопроса — только статус)
     }
 
     function New-Q([object[]]$Items) {
@@ -21,7 +21,7 @@ BeforeAll {
     . $tray
 
     function New-Ev([string]$Type = 'done', [string]$Ts = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'")) {
-        return [pscustomobject]@{ v = 1; id = [guid]::NewGuid().ToString(); ts = $Ts; type = $Type; title = "T $Type"; preview = 'p' }
+        return [pscustomobject]@{ v = 1; id = [guid]::NewGuid().ToString(); ts = $Ts; type = $Type; title = "T $Type"; preview = 'Продолжить?' }   # «Готово» с вопросом — зовёт (без вопроса — только статус)
     }
 
     function New-Q([object[]]$Items) {

@@ -27,11 +27,11 @@ namespace ClaudeNotifier.Ui {
         public bool SaidHello { get { return Since(helloAt) < 1.6; } }
 
         // Вы что-то сделали в шторке (ответ, решение) — маскот одобрительно кивает.
-        public void Approve() { if (!Animate) return; okAt = DateTime.UtcNow; Bump(-1.6f); WakePlay(); }
+        public void Approve() { if (!Lively) return; okAt = DateTime.UtcNow; Bump(-1.6f); WakePlay(); }
         // Вернулись к компьютеру — встречает.
-        public void Greet() { if (!Animate) return; greetAt = DateTime.UtcNow; Bump(2.6f); WakePlay(); }
+        public void Greet() { if (!Lively) return; greetAt = DateTime.UtcNow; Bump(2.6f); WakePlay(); }
         // Нажали клавишу в поле ответа — кивок.
-        void UserKey() { if (!Animate) return; keyAt = DateTime.UtcNow; if (Since(okAt) > 1.2) Bump(-0.9f); WakePlay(); }
+        void UserKey() { if (!Lively) return; keyAt = DateTime.UtcNow; if (Since(okAt) > 1.2) Bump(-0.9f); WakePlay(); }
 
         // Двойной щелчок по маскоту — сальто. true — щелчок второй (трюк вместо тыка).
         bool MascotDoubleClick() {
@@ -71,7 +71,7 @@ namespace ClaudeNotifier.Ui {
         // Каждый кадр (из PlayTick): курсор подлетел к шторке — «привет»; курсор замер над маскотом.
         // true — идёт реакция, рисовать каждый кадр.
         bool ReactTick() {
-            if (!Animate || !IsHandleCreated) return false;
+            if (!Lively || !IsHandleCreated) return false;
             DateTime now = DateTime.UtcNow;
             Point c = PointToClient(SafeCursor());
             bool inside = ShapeRect.Contains(c);
@@ -104,7 +104,7 @@ namespace ClaudeNotifier.Ui {
         public bool OpenGreeting { get { return Since(openGreetAt) < 2.6; } }
 
         void OpenGreetMood(NotchItem it, CatMood md) {
-            if (!Animate || !Expanded || openGreetAt == DateTime.MinValue || it == null) return;
+            if (!Lively || !Expanded || openGreetAt == DateTime.MinValue || it == null) return;
             bool main = it.Id == SelectedId;
             int idx = main ? 0 : Math.Min(8, Math.Max(0, items.IndexOf(it)) + 1);
             double a = Since(openGreetAt) - 0.2 - idx * 0.09;   // после проявления содержимого, по очереди
@@ -121,7 +121,7 @@ namespace ClaudeNotifier.Ui {
 
         // Настроение главного маскота от ваших действий (из PlayMood).
         void UserMood(CatMood md, RectangleF face) {
-            if (!Animate) return;
+            if (!Lively) return;
             CueMood(md, face);   // отклик на действия в шторке и настроение страницы (NotchCue.cs); ниже — поверх него
             double h = Since(helloAt);
             if (h < 1.6) {

@@ -22,6 +22,10 @@ namespace ClaudeNotifier.Ui {
         public static long LastPetTicks;
         public static double SadAfterHours = 24;      // столько без поглаживаний — скучает (тесты уменьшают)
         public static double QuickSeconds = 8;        // сколько висят кнопки решения у маскота
+        // Игры и реакции на вас (гладить, подкидывать, мячик, сальто, дружба, уровни, отклики на действия). Выключены:
+        // маскот только показывает статус сеанса — работает, ждёт вас, готово, ошибка.
+        public static bool Playful = false;
+        bool Lively { get { return Animate && Playful; } }
 
         string playId;                 // сеанс главного маскота ("" — сеансов нет)
         DateTime dustAt = DateTime.MinValue;
@@ -41,7 +45,7 @@ namespace ClaudeNotifier.Ui {
 
         // Играет ли главный маскот с мячиком сейчас: секунд с начала игры или -1.
         float IdlePlayPhase() {
-            if (!Animate || dragging || flying || Since(lastBusyAt) < IdleAfterSeconds || items.Count == 0) return -1f;
+            if (!Lively || dragging || flying || Since(lastBusyAt) < IdleAfterSeconds || items.Count == 0) return -1f;
             double ph = (Since(lastBusyAt) - IdleAfterSeconds) % IdleEvery;
             return ph < IdleLength ? (float)ph : -1f;
         }
@@ -49,6 +53,7 @@ namespace ClaudeNotifier.Ui {
         // Новый уровень: салют, «выдох» с тем, что открылось.
         public void LevelUp(int level, string text) {
             MascotLevel = level;
+            if (!Playful) return;
             React("", "fireworks");
             MascotSound.Play("boop", playKind);
             if (Expanded) Notice(text, 6000); else StartPeek(text, null, 6000);
@@ -58,7 +63,7 @@ namespace ClaudeNotifier.Ui {
         // Задача готова — joy, ошибка — panic, лимит — nervous. id пустой или неизвестный — главный маскот.
         public void React(string id, string kind) {
             if (kind != "joy" && kind != "panic" && kind != "nervous" && kind != "fireworks" && kind != "tea") return;
-            if (!Animate) return;   // «меньше движения» — без прыжков, тряски и салюта
+            if (!Lively) return;   // «меньше движения» или маскот без игр — без прыжков, тряски и салюта
             string key = "";
             foreach (NotchItem x in items) if (x.Id == id) key = id;
             reactions[key] = new KeyValuePair<string, DateTime>(kind, DateTime.UtcNow);
@@ -68,6 +73,7 @@ namespace ClaudeNotifier.Ui {
         // Отклик на ваши действия в меню справа даёт маскот карточки сеанса слева: включили, нажали, задание ушло — радуется;
         // лимит на исходе — переживает. Выключили или открыли список — без прыжков.
         public void CompanionReact(string kind) {
+            if (!Playful) return;
             NotchItem s = Selected;
             if (kind == "ok") Approve();                                   // кивок и галочка
             else if (kind == "joy" || kind == "nervous") React(s != null ? s.Id : "", kind);
@@ -116,7 +122,7 @@ namespace ClaudeNotifier.Ui {
         public bool Poked { get { return Since(pokeAt) < 3.4; } }
         public bool Angry { get { return Since(angryAt) < 4; } }
         public bool Flying { get { return flying || dragging; } }
-        public bool Missing { get { return LastPetTicks > 0 && (DateTime.UtcNow.Ticks - LastPetTicks) / 1e7 / 3600 > SadAfterHours; } }
+        public bool Missing { get { return Playful && LastPetTicks > 0 && (DateTime.UtcNow.Ticks - LastPetTicks) / 1e7 / 3600 > SadAfterHours; } }
 
         // Состояние для рисования главного маскота: проснулся — «ждёт» (глаза открыты).
         string PlayState(NotchItem it) {
@@ -132,6 +138,7 @@ namespace ClaudeNotifier.Ui {
 
         void PlayMood(NotchItem it, CatMood md, RectangleF face) {
             md.Play = true;
+            if (!Playful) { UserMood(md, face); return; }   // без игр — только статус (и плавные мелочи вроде взгляда)
             md.Pet = pet;
             md.Friend = (float)Affection;
             md.DayMood = DayMood;
@@ -203,6 +210,7 @@ namespace ClaudeNotifier.Ui {
 
         string PlayTip(NotchItem it) {
             string s = it == null ? "Сеансов нет — спит" : !string.IsNullOrEmpty(it.Hint) ? it.Hint : it.StateText;
+            if (!Playful) return s;
             int hearts = (int)Math.Round(Math.Max(0, Math.Min(100, Affection)) / 20);
             string friend = "Дружба: " + new string('♥', hearts) + new string('♡', 5 - hearts) + " · уровень " + MascotLevel + (LevelNext > 0 ? " (" + LevelXp + "/" + LevelNext + " задач)" : "");
             if (Missing) friend += " — скучает, погладьте";
@@ -211,7 +219,7 @@ namespace ClaudeNotifier.Ui {
 
         // --- Мышь ---
         bool PlayMouseDown(MouseEventArgs e, string hit) {
-            if (e.Button != MouseButtons.Left || hit != "mascot") return false;
+            if (e.Button != MouseButtons.Left || hit != "mascot" || !Playful) return false;
             dragging = true; dragMoved = false; dragStart = e.Location; dragBase = tossOff;
             flying = false;
             dragHist.Clear(); dragHist.Add(new KeyValuePair<DateTime, PointF>(DateTime.UtcNow, e.Location));
@@ -232,7 +240,7 @@ namespace ClaudeNotifier.Ui {
                 }
                 return true;
             }
-            if (hit == "mascot") {
+            if (hit == "mascot" && Playful) {
                 TrackShake(e.Location);   // трясут курсором — голова кружится
                 if (Dizzy) return false;
                 // Гладят: чем больше водите курсором, тем приятнее.
@@ -308,6 +316,7 @@ namespace ClaudeNotifier.Ui {
                 Invalidate();
                 return;
             }
+            if (!Playful) return;
             if (MascotDoubleClick()) return;   // двойной щелчок — сальто
             if (Asleep(it) && !Woken) { wakeAt = DateTime.UtcNow; MascotSound.Play("yawn", playKind); }
             else { pokeAt = DateTime.UtcNow; MascotSound.Play("boop", playKind); }

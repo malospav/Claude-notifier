@@ -3,6 +3,8 @@
     . (Join-Path $repoRoot 'src\ClaudeNotifier.Tray.ps1')
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [void](Import-NotifierUi)
+    # Прежние маскоты и игры выключены (маскот один — Claude, только статус), но код остался: проверяем его включённым.
+    [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $false; [ClaudeNotifier.Ui.NotchView]::Playful = $true
     $script:GoldenDir = Join-Path $repoRoot 'tests\golden'
     function Iso([datetime]$T) { return $T.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", [Globalization.CultureInfo]::InvariantCulture) }
 }
@@ -187,9 +189,10 @@ Describe 's_018_02 · сводка дня и забытые сеансы' {
         $now = [datetime]::UtcNow
         $script:Forgotten = @{}
         $s = @(
-            [pscustomobject]@{ session_id = 'w1'; state = 'waiting'; since = (Iso $now.AddMinutes(-31)); project = 'shop'; origin = 'cli' },
+            [pscustomobject]@{ session_id = 'w1'; state = 'waiting'; since = (Iso $now.AddMinutes(-31)); project = 'shop'; origin = 'cli'; preview = 'Закоммитить?' },
             [pscustomobject]@{ session_id = 'w2'; state = 'working'; since = (Iso $now.AddMinutes(-90)); project = 'x'; origin = 'cli' },
-            [pscustomobject]@{ session_id = 'w3'; state = 'waiting'; since = (Iso $now.AddMinutes(-10)); project = 'y'; origin = 'cli' })
+            [pscustomobject]@{ session_id = 'w3'; state = 'waiting'; since = (Iso $now.AddMinutes(-10)); project = 'y'; origin = 'cli'; preview = 'Продолжить?' },
+            [pscustomobject]@{ session_id = 'w4'; state = 'waiting'; since = (Iso $now.AddMinutes(-90)); project = 'z'; origin = 'cli'; preview = 'Готово, тесты зелёные.' })   # ничего не спросил — не напоминаем
         $e = @(Get-NotifierForgottenReminders -Sessions $s -Config $cfg -Now $now)
         $e.Count | Should -Be 1
         $e[0].session_id | Should -Be 'w1'
@@ -318,7 +321,7 @@ Describe 's_018_02 · проверка работы и выпуски' {
         $c.update.channel | Should -Be 'main'
         $c.push.remind | Should -Be 60
         $keys = @(Get-NotifierNotchSettingsRows | ForEach-Object { $_.Key })
-        foreach ($k in @('notch.sounds', 'notch.seasonal', 'notch.digest', 'push.remind', 'update.channel')) { $keys -contains $k | Should -Be $true -Because $k }
+        foreach ($k in @('notch.sounds', 'notch.seasonal', 'notch.digest', 'push.remind', 'update.channel')) { $keys -contains $k | Should -Be $false -Because $k }   # короткие настройки
         Get-NotifierSelectLabel 'notch.digest' | Should -Be 'В 21:00'
         Get-NotifierSelectLabel 'update.channel' | Should -Be 'Ветка main'
         Set-NotifierSelectValue -Key 'notch.digest' -Value 'off'
@@ -327,3 +330,5 @@ Describe 's_018_02 · проверка работы и выпуски' {
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).push.remind | Should -Be 120
     }
 }
+
+AfterAll { [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $true; [ClaudeNotifier.Ui.NotchView]::Playful = $false }

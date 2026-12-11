@@ -49,6 +49,7 @@ namespace ClaudeNotifier.Ui {
         public float Dizzy = -1f;                    // секунд с тряски курсором: голова кружится (звёздочки); -1 — нет
         public float OkAge = -1f;                    // секунд с вашего ответа или решения: кивает, над головой галочка
         public float OpenAge = -1f;                  // секунд с раскрытия шторки: главный маскот рад вас видеть (сердечко)
+        public bool Asks;                            // закончил и спрашивает вас — маскот Claude зовёт («?» над головой)
         public bool HasMotion { get { return Math.Abs(SquashY - 1f) > 0.002f || Math.Abs(Shear) > 0.002f || Math.Abs(Lift) > 0.001f || Math.Abs(Lean) > 0.05f; } }
     }
 
@@ -112,7 +113,17 @@ namespace ClaudeNotifier.Ui {
             return b;
         }
 
+        // Маскот один на все сеансы — Claude (ClaudeMascot.cs), у каждого сеанса свой цвет. Прежние маскоты не рисуются.
+        public static volatile bool ClaudeOnly = true;
+
         public static void PaintKind(Graphics g, RectangleF r, string kind, string state, float t, int seed, bool animate, CatMood mood) {
+            if (ClaudeOnly) {
+                GraphicsState cs = null;
+                if (mood != null && mood.HasMotion) { cs = g.Save(); MascotMotion.Apply(g, r, mood.SquashY, mood.Shear, mood.Lift, mood.Lean); }
+                try { ClaudeMascot.Paint(g, r, state, t, seed, animate, mood); }
+                finally { if (cs != null) g.Restore(cs); }
+                return;
+            }
             kind = Normalize(kind);
             if (mood == null) { PaintBody(g, r, kind, state, t, seed, animate, null); return; }
             bool play = mood.Play || mood.Reacting;

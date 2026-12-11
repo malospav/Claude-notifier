@@ -472,7 +472,7 @@ function Get-NotifierNotchHint {
     #>
     param($Session, [string]$State, [string]$Title = '', [DateTimeOffset]$Now = [DateTimeOffset]::UtcNow)
     $word = switch ($State) {
-        'working' { 'работает' } 'waiting' { 'ждёт ответа' } 'permission' { 'ждёт разрешения' }
+        'working' { 'работает' } 'waiting' { 'готово' } 'permission' { 'ждёт разрешения' }
         'error' { 'ошибка' } 'stalled' { 'похоже, остановился' } default { 'отдыхает' }
     }
     $line = if ($Title) { "${Title}: $word" } else { $word }
@@ -804,7 +804,7 @@ function Get-NotifierNotchSettingsRows {
     <#
     .SYNOPSIS
     Страница «Настройки» шторки по разделам: заголовок (header) — пункт бокового меню, строки раздела показываются
-    в две колонки без прокрутки. Порядок внутри раздела — по парам слева направо (событие и его звук рядом).
+    в две колонки без прокрутки. Только нужное каждый день: уведомления, ответы, шторка, маскот, система.
     #>
     $c = Get-NotifierConfig -DataRoot $script:TrayDataRoot
     $rows = @()
@@ -815,58 +815,28 @@ function Get-NotifierNotchSettingsRows {
         $rows += New-NotifierNotchRow choice "sound.$type" 'Звук' $label[0] -Value (Get-NotifierSelectLabel "sound.$type" -Config $c)
     }
     $rows += New-NotifierNotchRow choice 'quiet' 'Без звука' 'Всегда или по часам' -Value (Get-NotifierSelectLabel 'quiet' -Config $c)
-    $rows += New-NotifierNotchRow choice 'longTasks' 'Звук «Готово»' 'Только после долгих задач' -Value (Get-NotifierSelectLabel 'longTasks' -Config $c)
-    $rows += New-NotifierNotchRow choice 'budget' 'Расход за день' 'Предупредить о сумме' -Value (Get-NotifierSelectLabel 'budget' -Config $c)
-    $rows += New-NotifierNotchRow header -Title 'Тишина и голос'
     $rows += New-NotifierNotchRow switch 'smartQuiet' 'Умная тишина' 'Игра, презентация или звонок — уведомления придут сводкой' -On ([bool]$c.smartQuiet.enabled)
-    $rows += New-NotifierNotchRow choice 'voice' 'Голосом' 'Когда вас нет за ПК' -Value (Get-NotifierSelectLabel 'voice' -Config $c)
-    $rows += New-NotifierNotchRow note -Title 'Свои правила для проекта (все, только важные, без уведомлений) — в меню сеанса: правый щелчок по нему.'
+    $rows += New-NotifierNotchRow note -Title "«Готово» без вопроса к вам не зовёт $([char]0x2014) сеанс просто переходит в группу «Готово». Свои правила для проекта $([char]0x2014) правый щелчок по сеансу."
     $rows += New-NotifierNotchRow header -Title 'Телефон'
     $rows += New-NotifierNotchRow button 'push' 'На телефон вне сети' (Format-NotifierPushTarget ([string]$c.push.url)) -Value 'Настроить'
     $rows += New-NotifierNotchRow choice 'push.away' 'Отправлять' 'Через ntfy или Telegram' -Value (Get-NotifierSelectLabel 'push.away' -Config $c)
     $rows += New-NotifierNotchRow switch 'push.preview' 'Текст вопроса' 'Уходит на сервер ntfy или Telegram' -On ([bool]$c.push.preview)
-    $rows += New-NotifierNotchRow choice 'push.remind' 'Забытый сеанс' 'Напомнить, если ответа ждут долго' -Value (Get-NotifierSelectLabel 'push.remind' -Config $c)
     $rows += New-NotifierNotchRow header -Title 'Ответы'
     $rows += New-NotifierNotchRow switch 'approvals' 'Запросы разрешения' 'Разрешать из шторки и с телефона' -On ([bool]$c.approvals.enabled)
-    $rows += New-NotifierNotchRow switch 'quickReplies' 'Быстрые ответы' 'Отвечать после «Готово» без перехода в окно' -On ([bool]$c.quickReplies.enabled)
+    $rows += New-NotifierNotchRow switch 'quickReplies' 'Ответ из шторки' 'Писать Claude прямо в карточке сеанса' -On ([bool]$c.quickReplies.enabled)
     $rows += New-NotifierNotchRow button 'replyTexts' 'Кнопки ответа' (@($c.quickReplies.texts) -join ' / ') -Value 'Изменить'
-    $rows += New-NotifierNotchRow choice 'remind' 'Напоминание' 'Повторить, если запрос ждёт' -Value (Get-NotifierSelectLabel 'remind' -Config $c)
-    $rows += New-NotifierNotchRow switch 'notch.limitResume' 'Продолжать после лимита' 'После сброса лимита отправить «Продолжай»' -On ([bool]$c.notch.limitResume)
+    $rows += New-NotifierNotchRow choice 'remind' 'Напоминание' 'Повторить, если запрос разрешения ждёт' -Value (Get-NotifierSelectLabel 'remind' -Config $c)
     $rows += @(Get-NotifierNotchAutoAllowRows)   # действующие «разрешать такие 30 минут»
-    $rows += New-NotifierNotchRow switch 'showPrompt' 'Показывать мой запрос' 'Начало запроса в подробностях сеанса' -On ([bool]$c.showPrompt)
-    $rows += New-NotifierNotchRow header -Title 'Сеансы'
     $rows += New-NotifierNotchRow choice 'context' 'Контекст' 'Предупредить до автосжатия' -Value (Get-NotifierSelectLabel 'context' -Config $c)
-    $rows += New-NotifierNotchRow choice 'stalled' 'Сеанс завис' 'Тишина в журнале или ошибка API' -Value (Get-NotifierSelectLabel 'stalled' -Config $c)
-    $rows += New-NotifierNotchRow choice 'inactive' 'Давние сеансы' 'Ждут ответа — в конец списка' -Value (Get-NotifierSelectLabel 'inactive' -Config $c)
     $rows += New-NotifierNotchRow header -Title 'Шторка'
+    $rows += New-NotifierNotchRow choice 'hotkey' 'Горячая клавиша' (Format-NotifierHotKeySubtitle) -Value (Get-NotifierSelectLabel 'hotkey' -Config $c)
     $rows += New-NotifierNotchRow choice 'notch.screen' 'Монитор' 'Экран для шторки' -Value (Get-NotifierSelectLabel 'notch.screen' -Config $c)
     $rows += New-NotifierNotchRow choice 'notch.position' 'Положение' 'У верхнего края' -Value (Get-NotifierSelectLabel 'notch.position' -Config $c)
-    $statsSub = 'ЦП, ГП, память и температура в свёрнутой шторке'
-    # Температуру ЦП (Ryzen, многие Intel) Windows без драйвера не отдаёт — подсказать, откуда её взять.
-    try { if ([ClaudeNotifier.Ui.SysStats]::Cpu -ge 0 -and [ClaudeNotifier.Ui.SysStats]::CpuTemp -lt 0) { $statsSub = "Температура ЦП $([char]0x2014) запустите LibreHardwareMonitor" } } catch { }
-    $rows += New-NotifierNotchRow switch 'notch.stats' 'Загрузка ПК' $statsSub -On ([bool]$c.notch.stats)
     $rows += New-NotifierNotchRow switch 'notch.attention' 'Привлекать внимание' 'Шторка зовёт, когда Claude ждёт вас' -On ([bool]$c.notch.attention)
     $rows += New-NotifierNotchRow switch 'notch.inline' 'Уведомления в шторке' 'Пока вы за ПК — без всплывающих окон Windows' -On ([bool]$c.notch.inline)
     $rows += New-NotifierNotchRow choice 'notch.theme' 'Тема шторки' 'Тёмная, светлая или как в Windows' -Value (Get-NotifierSelectLabel 'notch.theme' -Config $c)
     $rows += New-NotifierNotchRow choice 'notch.size' 'Размер шторки' 'Компактная, обычная или крупная' -Value (Get-NotifierSelectLabel 'notch.size' -Config $c)
-    $rows += New-NotifierNotchRow choice 'notch.digest' 'Сводка дня' "Задачи, время и расход $([char]0x2014) вечером" -Value (Get-NotifierSelectLabel 'notch.digest' -Config $c)
-    $rows += New-NotifierNotchRow choice 'hotkey' 'Горячая клавиша' (Format-NotifierHotKeySubtitle) -Value (Get-NotifierSelectLabel 'hotkey' -Config $c)
-    $rows += New-NotifierNotchRow switch 'notch' 'Шторка вместо окна' 'Выключить — прежнее окно «Сеансы»' -On $true
-    $rows += New-NotifierNotchRow header -Title 'Маскоты'
-    $rows += New-NotifierNotchRow choice 'mascot:' 'Этот ПК' 'Сеансы Claude на этом компьютере' -Value (Get-NotifierSelectLabel 'mascot:' -Config $c)
-    $rows += New-NotifierNotchRow button 'mascotPreview' 'Анимации' 'Все движения маскота этого ПК по очереди' -Value 'Показать'
-    $rows += New-NotifierNotchRow choice 'notch.color' 'Цвет маскота' 'Свой оттенок маскота этого ПК' -Value (Get-NotifierSelectLabel 'notch.color' -Config $c)
-    $rows += New-NotifierNotchRow switch 'notch.sounds' 'Звуки маскота' "Мурлычет, ойкает, зевает $([char]0x2014) тихо" -On ([bool]$c.notch.sounds)
-    $rows += New-NotifierNotchRow switch 'notch.seasonal' 'Наряды' 'Ночной колпак, Новый год, Хэллоуин' -On ([bool]$c.notch.seasonal)
-    $lv = Get-NotifierLevelOf -Xp (Get-NotifierMascotProgress)
-    $rows += New-NotifierNotchRow info 'level' 'Уровень маскота' "Растёт за выполненные задачи: бантик, искры, корона, звёзды" -Value "$($lv.Level) · $($lv.Xp)/$($lv.Next) задач"
-    $rows += New-NotifierNotchRow switch 'notch.byProject' 'Свой маскот у проекта' 'Сразу видно, какой проект зовёт' -On ([bool]$c.notch.byProject)
-    $devices = @()
-    if ($script:Net -and $script:Net.Network) { $devices = @($script:Net.Network.devices | Where-Object { $_ }) }
-    foreach ($d in $devices) {
-        $rows += New-NotifierNotchRow choice "mascot:$([string]$d.id)" ([string]$d.name) (Get-NotifierDeviceKindText $d) -Value (Get-NotifierSelectLabel "mascot:$([string]$d.id)" -Config $c)
-    }
-    if ($devices.Count -eq 0) { $rows += New-NotifierNotchRow note -Title 'Подключите Mac или телефон на странице «Устройства» — у сеансов с них может быть свой маскот.' }
+    # Маскот один — Claude, у каждого сеанса свой цвет: выбирать нечего.
     $rows += New-NotifierNotchRow header -Title 'Система'
     $auto = $false; try { $auto = [bool](Test-NotifierAutostart) } catch { }
     $rows += New-NotifierNotchRow switch 'autostart' 'Запускать при входе' 'Шторка сразу после включения ПК' -On $auto
@@ -874,11 +844,8 @@ function Get-NotifierNotchSettingsRows {
     if ($script:UpdateInfo) { $updValue = 'Обновить' }
     $rows += New-NotifierNotchRow button 'update' 'Обновления' (Format-NotifierUpdateSubtitle) -Value $updValue
     $rows += New-NotifierNotchRow switch 'update.enabled' 'Проверять обновления' 'Раз в 6 часов на GitHub' -On ([bool]$c.update.enabled)
-    $rows += New-NotifierNotchRow choice 'update.channel' 'Откуда обновляться' 'Проверенные выпуски или каждое изменение' -Value (Get-NotifierSelectLabel 'update.channel' -Config $c)
     $rows += New-NotifierNotchRow button 'diag' 'Проверка работы' 'Хуки, приём событий, сеть, устройства, журнал' -Value 'Проверить'
     $rows += New-NotifierNotchRow button 'data' 'Папка данных' (Format-NotifierShortText ([string]$script:TrayDataRoot)) -Value 'Открыть'
-    $rows += New-NotifierNotchRow button 'export' 'Экспорт настроек' 'В файл для другого ПК' -Value 'Сохранить…'
-    $rows += New-NotifierNotchRow button 'import' 'Импорт настроек' 'Загрузить из сохранённого файла' -Value 'Загрузить…'
     return $rows   # строки по одной в конвейер: вызывающие оборачивают в @()
 }
 

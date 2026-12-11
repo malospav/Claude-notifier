@@ -136,7 +136,7 @@ Describe 's_008_01 · точка статуса в трее' {
         $s = @('permission', 'working', 'working', 'waiting') | ForEach-Object { [pscustomobject]@{ state = $_ } }
         $tip = Format-NotifierTrayTooltip -Sessions $s
         $dot = [char]0x00B7
-        $tip | Should -Be "Claude $dot 1 ждёт разрешения $dot 2 работает $dot 1 ждёт ответа"
+        $tip | Should -Be "Claude $dot 1 ждёт разрешения $dot 2 работает $dot 1 готово"
         $tip.Length | Should -BeLessThan 64
         Format-NotifierTrayTooltip -Sessions @() | Should -Be "Claude $dot сеансов нет"
         $many = 1..30 | ForEach-Object { [pscustomobject]@{ state = @('permission', 'error', 'working', 'waiting')[$_ % 4] } }

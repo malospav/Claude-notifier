@@ -270,8 +270,9 @@ Describe 's_015_01 · шторка вверху экрана' {
         $script:TrayDataRoot = Join-Path $TestDrive 'nset'
         New-Item -ItemType Directory $script:TrayDataRoot -Force | Out-Null
         $keys = @(Get-NotifierNotchSettingsRows | ForEach-Object { $_.Key } | Where-Object { $_ })
-        foreach ($k in @('event.done', 'sound.done', 'quiet', 'approvals', 'quickReplies', 'showPrompt', 'context', 'stalled', 'remind', 'longTasks', 'inactive', 'hotkey', 'notch.screen', 'notch.position', 'notch', 'autostart', 'data')) { ($keys -contains $k) | Should -Be $true }
-        foreach ($k in @('export', 'import', 'notch.stats')) { ($keys -contains $k) | Should -Be $true }
+        foreach ($k in @('event.done', 'sound.done', 'quiet', 'approvals', 'quickReplies', 'context', 'remind', 'hotkey', 'notch.screen', 'notch.position', 'autostart', 'data')) { ($keys -contains $k) | Should -Be $true }
+        # Короткие настройки: прежних строк больше нет.
+        foreach ($k in @('longTasks', 'stalled', 'inactive', 'showPrompt', 'notch.stats', 'notch.digest', 'mascotPreview', 'notch.sounds', 'level')) { ($keys -contains $k) | Should -Be $false }
         # Загрузка ПК в свёрнутой шторке: по умолчанию включена, тумблер выключает и включает
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.stats | Should -Be $true
         Invoke-NotifierNotchSetting -Key 'notch.stats' | Should -Be $false
@@ -279,7 +280,7 @@ Describe 's_015_01 · шторка вверху экрана' {
         Invoke-NotifierNotchSetting -Key 'notch.stats' | Out-Null
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.stats | Should -Be $true
         # Числа, звук, клавиша и расписание — селекты (kind choice)
-        foreach ($k in @('sound.done', 'quiet', 'longTasks', 'remind', 'context', 'stalled', 'inactive', 'hotkey', 'notch.screen', 'notch.position', 'mascot:')) {
+        foreach ($k in @('sound.done', 'quiet', 'remind', 'context', 'hotkey', 'notch.screen', 'notch.position')) {
             @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq $k })[0].Kind | Should -Be 'choice'
         }
         Invoke-NotifierNotchSetting -Key 'event.done' | Should -Be $false
@@ -384,7 +385,7 @@ Describe 's_015_01 · шторка вверху экрана' {
         Get-NotifierSelectLabel -Key 'notch.screen' | Should -Be 'Авто'
         # Маскот этого ПК — селект: щелчок открывает список под кнопкой, выбор применяется сразу.
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascot | Should -Be 'flatsphynx'
-        @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq 'mascot:' })[0].Value | Should -Be 'Сфинкс'
+        @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq 'mascot:' }).Count | Should -Be 0   # маскот один — Claude
         Mock Show-NotifierSelect { }
         Invoke-NotifierNotchSetting -Key 'mascot:' -Location (New-Object System.Drawing.Point 10, 20) -Width 160
         Assert-MockCalled Show-NotifierSelect -Times 1 -Exactly -ParameterFilter { $Key -eq 'mascot:' -and $Width -eq 160 -and $Location.Y -eq 20 }
@@ -395,7 +396,6 @@ Describe 's_015_01 · шторка вверху экрана' {
         Set-NotifierSelectValue -Key 'mascot:' -Value 'flame'
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascot | Should -Be 'flame'
         [ClaudeNotifier.Ui.Mascot]::Kind | Should -Be 'flame'
-        @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq 'mascot:' })[0].Value | Should -Be 'Огонёк'
         @(Get-NotifierSelectOptions -Key 'mascot:' | Where-Object { $_.Current })[0].Value | Should -Be 'flame'
         Set-NotifierSelectValue -Key 'mascot:' -Value 'bogus'   # неизвестное значение не записывается
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascot | Should -Be 'flame'
@@ -411,11 +411,11 @@ Describe 's_015_01 · шторка вверху экрана' {
         [ClaudeNotifier.Ui.Mascot]::For('dev-mac') | Should -Be 'flatsphynx'
         # Разделы настроек — заголовки строк; на странице — боковое меню, раздел по щелчку.
         $titles = @(Get-NotifierNotchSettingsRows | Where-Object { $_.Kind -eq 'header' } | ForEach-Object { $_.Title })
-        ($titles -join ',') | Should -Be 'Уведомления,Тишина и голос,Телефон,Ответы,Сеансы,Шторка,Маскоты,Система'
+        ($titles -join ',') | Should -Be 'Уведомления,Телефон,Ответы,Шторка,Система'
         $v = New-Object ClaudeNotifier.Ui.NotchView
         $v.SetRows('settings', [ClaudeNotifier.Ui.NotchRow[]]@(Get-NotifierNotchSettingsRows))
-        $v.ClickArea('section:5', [System.Drawing.Point]::Empty)
-        $v.SettingsSection | Should -Be 5
+        $v.ClickArea('section:3', [System.Drawing.Point]::Empty)
+        $v.SettingsSection | Should -Be 3
         ($v.ContentHeight('settings', 872) -lt 440) | Should -Be $true   # самый большой раздел — без прокрутки (настройки шириной 900)
         $v.Dispose()
         Set-NotifierSelectValue -Key 'notch.position' -Value 'right'
@@ -469,7 +469,7 @@ Describe 's_015_01 · шторка вверху экрана' {
         Mock Show-NotifierToast { $true }
         Mock Invoke-NotifierSound { $true }
         $q = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
-        $q.Enqueue([pscustomobject]@{ v = 1; id = 'q1'; type = 'done'; title = 'Готово'; preview = ''; session_id = 'z'; ts = (Iso ([DateTime]::UtcNow)) })
+        $q.Enqueue([pscustomobject]@{ v = 1; id = 'q1'; type = 'done'; title = 'Готово'; preview = 'Продолжить?'; session_id = 'z'; ts = (Iso ([DateTime]::UtcNow)) })
         Invoke-NotifierEventBatch -Queue $q -DataRoot $script:TrayDataRoot | Out-Null
         Assert-MockCalled Show-NotifierToast -Times 1 -Exactly -Scope It
         Assert-MockCalled Invoke-NotifierSound -Times 0 -Exactly -Scope It

@@ -151,7 +151,7 @@ Describe 's_006_01 · порядок и форматирование' {
 
     It 'названия статусов по-русски' {
         Get-NotifierSessionStateText working | Should -Be 'Работает'
-        Get-NotifierSessionStateText waiting | Should -Be 'Ждёт ответа'
+        Get-NotifierSessionStateText waiting | Should -Be 'Готово'
         Get-NotifierSessionStateText permission | Should -Be 'Нужно разрешение'
         Get-NotifierSessionStateText error | Should -Be 'Ошибка'
         Get-NotifierSessionStateText other | Should -Be 'other'
@@ -229,13 +229,29 @@ Describe 's_006_01 · трей: события → sessions.json' {
         Mock Show-NotifierToast { $true }
         Mock Invoke-NotifierSound { $true }
         $q = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
-        $q.Enqueue((New-SEv done -Sid a -Preview 'ответ'))
+        $q.Enqueue((New-SEv done -Sid a -Preview 'ответ. Продолжить?'))
         $q.Enqueue((New-SEv permission -Sid b))
         Invoke-NotifierEventBatch -Queue $q -DataRoot $root | Should -Be 1
         Assert-MockCalled Show-NotifierToast -Times 1 -Scope It
         $s = @(Get-NotifierSessions -DataRoot $root)
-        (Get-One $s 'a').preview | Should -Be 'ответ'
+        (Get-One $s 'a').preview | Should -Be 'ответ. Продолжить?'
         (Get-One $s 'b').state | Should -Be 'permission'
+    }
+
+    It '«Готово» без вопроса — только статус: ни уведомления, ни звука; с вопросом — «Ждёт вас»' {
+        $root = Join-Path $TestDrive 'tray-quiet-done'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        Mock Show-NotifierToast { $true }
+        Mock Invoke-NotifierSound { $true }
+        $q = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
+        $q.Enqueue((New-SEv done -Sid a -Preview 'Сделал, тесты зелёные.'))
+        Invoke-NotifierEventBatch -Queue $q -DataRoot $root | Out-Null
+        Assert-MockCalled Show-NotifierToast -Times 0 -Exactly -Scope It
+        Assert-MockCalled Invoke-NotifierSound -Times 0 -Exactly -Scope It
+        (Get-One @(Get-NotifierSessions -DataRoot $root) 'a').state | Should -Be 'waiting'
+        $q.Enqueue((New-SEv done -Sid a -Preview "Сделал.`nЗакоммитить?"))
+        Invoke-NotifierEventBatch -Queue $q -DataRoot $root | Out-Null
+        Assert-MockCalled Show-NotifierToast -Times 1 -Exactly -Scope It -ParameterFilter { [string]$Event.title -notmatch '^Готово' }
     }
 
     It 'новые типы проходят проверку формы' {

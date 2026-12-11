@@ -12,7 +12,7 @@ $script:SettingRowHeight = 60
 
 function Get-NotifierEventLabel([string]$Type) {
     switch ($Type) {
-        'done' { return @('Готово', 'Claude закончил ответ') }
+        'done' { return @('Вопрос от Claude', 'Закончил и спрашивает вас') }
         'permission' { return @('Нужно разрешение', 'Claude ждёт вашего решения') }
         'error' { return @('Ошибка', 'Ответ прервался ошибкой') }
         'limit' { return @('Лимит', 'Использовано 80 % и 90 % лимита Claude') }

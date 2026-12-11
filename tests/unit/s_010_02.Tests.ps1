@@ -195,7 +195,7 @@ Describe 's_010_02 · мини-окно и щелчки по трею' {
             $g.Controls.Count | Should -Be 2
             $g.Height | Should -Be ($t.S(60) * 2)
             $sw.Checked | Should -Be $true
-            @(Get-NotifierEventLabel 'done')[0] | Should -Be 'Готово'
+            @(Get-NotifierEventLabel 'done')[0] | Should -Be 'Вопрос от Claude'
             @(Get-NotifierEventLabel 'xyz')[0] | Should -Be 'xyz'
         }
         finally { $g.Dispose() }

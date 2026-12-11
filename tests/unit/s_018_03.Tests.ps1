@@ -3,6 +3,8 @@
     . (Join-Path $repoRoot 'src\ClaudeNotifier.Tray.ps1')
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [void](Import-NotifierUi)
+    # Прежние маскоты и игры выключены (маскот один — Claude, только статус), но код остался: проверяем его включённым.
+    [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $false; [ClaudeNotifier.Ui.NotchView]::Playful = $true
     # Анимации проверяются при включённых эффектах — и на машинах, где они в Windows выключены (GitHub Actions).
     [ClaudeNotifier.Ui.Motion]::Force($true)
 
@@ -283,6 +285,8 @@ Describe 's_018_03 · окно «Анимации»' {
             try { $w.DrawToBitmap($b2, (New-Object System.Drawing.Rectangle(0, 0, $b2.Width, $b2.Height))) } finally { $b2.Dispose() }
         }
         finally { $w.Close(); $w.Dispose() }
-        @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq 'mascotPreview' }).Count | Should -Be 1
+        @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq 'mascotPreview' }).Count | Should -Be 0   # маскот один — окна «Анимации» в настройках нет
     }
 }
+
+AfterAll { [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $true; [ClaudeNotifier.Ui.NotchView]::Playful = $false }

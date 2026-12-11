@@ -273,18 +273,23 @@ function Invoke-NotifierEventBatch {
             $option = ''
             if ($event.PSObject.Properties['option']) { $option = [string]$event.option }
             elseif ($event.PSObject.Properties['context'] -and $event.context) { $option = 'context' }
+            # «Похоже, остановился» — только статус в шторке (сонный маскот), без уведомления: частая ложная тревога.
+            if ($option -eq 'stalled') { $shown++; continue }
             if ($option -ne '') { if (-not $config[$option].enabled) { continue } }
             elseif (-not $config.events[$event.type].enabled) { continue }
             # «Готово» после короткой задачи, пока вы за компьютером, — без уведомления и звука (в истории остаётся).
-            $quiet = $event.type -eq 'done' -and (Test-NotifierQuickTask -Session $before -Event $event -Config $config -IdleSeconds (Get-NotifierIdleSeconds))
+            # «Готово» без вопроса к вам — только статус в шторке: вы не нужны, звать незачем. С вопросом — зовём всегда.
+            $quiet = $event.type -eq 'done' -and -not (Test-NotifierDoneAsks -Event $event -Sessions $sessions)
             # Сколько шла задача (для «Самых долгих задач» на странице статистики).
             if ($event.type -eq 'done') { try { $sec = Get-NotifierTaskSeconds -Session $before -Event $event; if ($sec -gt 0) { $event | Add-Member -NotePropertyName taskSeconds -NotePropertyValue $sec -Force } } catch { } }
             # В историю — до показа: клик по toast сразу ищет событие в history.json.
             try { [void](Add-NotifierHistory -Event $event -DataRoot $DataRoot) }
             catch { Write-NotifierLog -Level ERROR -Message "tray: история не записана: $($_.Exception.Message)" -DataRoot $DataRoot }
+            # Claude спросил — заголовок «Ждёт вас · проект», а не «Готово».
+            if (-not $quiet -and $event.type -eq 'done' -and -not ($event.PSObject.Properties['reminder'] -and $event.reminder)) { $event.title = ([string]$event.title) -replace '^Готово', 'Ждёт вас' }
             if ($quiet) {
                 $shown++
-                Write-NotifierLog -Level INFO -Message "tray: 'done' без уведомления — короткая задача" -DataRoot $DataRoot
+                Write-NotifierLog -Level INFO -Message "tray: 'done' без уведомления — Claude ничего не спросил" -DataRoot $DataRoot
                 continue
             }
             # Умная тишина: игра на весь экран, презентация или звонок — уведомление придёт сводкой позже.

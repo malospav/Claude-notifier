@@ -77,7 +77,7 @@ namespace ClaudeNotifier.Ui {
                 if (motionsPrimed && fm.Rect.Width > 0 && !Expanded && Animate) { fm.LeftAt = now; leaving.Add(fm); }
                 gone = true;
             }
-            if (motionsPrimed && Animate) {
+            if (motionsPrimed && Lively) {
                 // Соседи замечают друг друга: ушедшему машут, на новенького удивлённо смотрят.
                 foreach (string id in alive) {
                     if (fresh.Contains(id)) continue;
@@ -205,7 +205,7 @@ namespace ClaudeNotifier.Ui {
         void DrawMascot(Graphics g, RectangleF r, NotchItem it, string state, int seed, CatMood md, FaceMotion fm) {
             string dev = it != null ? it.Device : null, proj = it != null ? it.Project : null;
             // Свой цвет маскота этого ПК: рисуем в картинку и переносим через матрицу цвета.
-            if (!tinting && MascotColor.Active && string.IsNullOrEmpty(dev) && r.Width >= 4) {
+            if (!tinting && MascotColor.Active && !Mascot.ClaudeOnly && string.IsNullOrEmpty(dev) && r.Width >= 4) {
                 RectangleF tb = RectangleF.Inflate(r, r.Width * 0.6f, r.Height * 0.8f);
                 int tx0 = (int)Math.Floor(tb.X), ty0 = (int)Math.Floor(tb.Y), tw0 = (int)Math.Ceiling(tb.Width) + 2, th0 = (int)Math.Ceiling(tb.Height) + 2;
                 using (Bitmap tbmp = new Bitmap(tw0, th0, PixelFormat.Format32bppPArgb)) {

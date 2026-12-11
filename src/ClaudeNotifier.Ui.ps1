@@ -87,6 +87,12 @@ function ConvertTo-NotifierSessionCard {
     $card.Title = Get-NotifierSessionName -Session $Session -Prefs $Prefs
     $card.State = [string]$Session.state
     $card.StateText = Get-NotifierSessionStateText ([string]$Session.state)
+    # Закончил и спросил вас — «Ждёт вас»; просто закончил — «Готово».
+    if ([string]$Session.state -eq 'waiting') {
+        $asks = $false
+        try { $asks = Test-NotifierSessionAsks -Session $Session -Fallback ([string]$Session.preview) } catch { }
+        if ($asks) { $card.StateText = 'Ждёт вас' }
+    }
     $agentsText = Get-NotifierAgentsStateText $Session
     if ($agentsText) { $card.StateText = $agentsText }
     $card.Meta = 'Терминал'

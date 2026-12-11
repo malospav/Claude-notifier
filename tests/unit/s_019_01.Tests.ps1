@@ -3,6 +3,8 @@
     . (Join-Path $repoRoot 'src\ClaudeNotifier.Tray.ps1')
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [void](Import-NotifierUi)
+    # Прежние маскоты и игры выключены (маскот один — Claude, только статус), но код остался: проверяем его включённым.
+    [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $false; [ClaudeNotifier.Ui.NotchView]::Playful = $true
     [ClaudeNotifier.Ui.Motion]::Force($true)
     $script:TrayNoOutput = $true
     $script:BridgeSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'src\hook-bridge.ps1'))
@@ -326,12 +328,12 @@ Describe 's_019_01 · маскот реагирует на вас' {
             [void]$v.HandleKey([System.Windows.Forms.Keys]::Tab, $false, $false)
             $v.FocusId | Should -Be 'page:home'
             [void]$v.HandleKey([System.Windows.Forms.Keys]::Tab, $false, $false)
-            $v.FocusId | Should -Be 'page:stats'
+            $v.FocusId | Should -Be 'page:devices'   # вкладки «Статистика» нет — она по щелчку на лимитах
             [void]$v.HandleKey([System.Windows.Forms.Keys]::Tab, $false, $true)
             $v.FocusId | Should -Be 'page:home'
             [void]$v.HandleKey([System.Windows.Forms.Keys]::Tab, $false, $false)
             [void]$v.HandleKey([System.Windows.Forms.Keys]::Enter, $false, $false)
-            $v.Page | Should -Be 'stats'
+            $v.Page | Should -Be 'devices'
             $v.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle(0, 0, $sz.Width, $sz.Height)))
             $bmp.Dispose()
             $v.AccessibleDescription | Should -Match 'shop'
@@ -380,3 +382,5 @@ Describe 's_019_01 · шторка: новые строки и страницы 
         finally { [ClaudeNotifier.Ui.NotchView]::IdleAfterSeconds = 90; $f.Dispose() }
     }
 }
+
+AfterAll { [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $true; [ClaudeNotifier.Ui.NotchView]::Playful = $false }

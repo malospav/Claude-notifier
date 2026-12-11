@@ -14,7 +14,7 @@ $NotifierStrings = @{
     limit      = 'Лимит'
     # Статусы сеанса в окне «Сеансы Claude»
     'state.working'    = 'Работает'
-    'state.waiting'    = 'Ждёт ответа'
+    'state.waiting'    = 'Готово'          # закончил; если в конце ответа вопрос — карточка пишет «Ждёт вас»
     'state.permission' = 'Нужно разрешение'
     'state.error'      = 'Ошибка'
 }

@@ -131,7 +131,7 @@ Describe 's_013_01 · завис или упал, «Готово» после д
         (@(Get-NotifierSessions -DataRoot $script:TrayDataRoot)[0]).PSObject.Properties['stalledSince'] | Should -Be $null
     }
 
-    It 'трей: «остановился» не меняет статус сеанса; выключено в настройках — не показывается' {
+    It 'трей: «остановился» не меняет статус сеанса и не зовёт (только сонный маскот в шторке)' {
         $script:TrayDataRoot = Join-Path $TestDrive 'stall-batch'
         New-Item -ItemType Directory $script:TrayDataRoot -Force | Out-Null
         Save-NotifierSessions -DataRoot $script:TrayDataRoot -Sessions @([pscustomobject]@{ session_id = 'S'; project = 'shop'; origin = 'cli'; device = ''; state = 'working'; since = ''; updated = ''; window = $null })
@@ -141,17 +141,9 @@ Describe 's_013_01 · завис или упал, «Готово» после д
         $q = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
         $q.Enqueue((New-NotifierStallEvent -Session $session -From ([DateTime]::UtcNow.AddMinutes(-12))))
         Invoke-NotifierEventBatch -Queue $q -DataRoot $script:TrayDataRoot | Out-Null
-        Assert-MockCalled Show-NotifierToast -Times 1 -Exactly -Scope It
+        Assert-MockCalled Show-NotifierToast -Times 0 -Exactly -Scope It
+        Assert-MockCalled Invoke-NotifierSound -Times 0 -Exactly -Scope It
         (@(Get-NotifierSessions -DataRoot $script:TrayDataRoot)[0]).state | Should -Be 'working'
-        # Тумблер «Ошибка» выключен — «остановился» всё равно приходит (свой тумблер); выключен свой — нет.
-        [IO.File]::WriteAllText((Join-Path $script:TrayDataRoot 'config.json'), '{"events":{"error":{"enabled":false,"sound":""}}}')
-        $q.Enqueue((New-NotifierStallEvent -Session $session -From ([DateTime]::UtcNow.AddMinutes(-12))))
-        Invoke-NotifierEventBatch -Queue $q -DataRoot $script:TrayDataRoot | Out-Null
-        Assert-MockCalled Show-NotifierToast -Times 2 -Exactly -Scope It
-        [IO.File]::WriteAllText((Join-Path $script:TrayDataRoot 'config.json'), '{"stalled":{"enabled":false}}')
-        $q.Enqueue((New-NotifierStallEvent -Session $session -From ([DateTime]::UtcNow.AddMinutes(-12))))
-        Invoke-NotifierEventBatch -Queue $q -DataRoot $script:TrayDataRoot | Out-Null
-        Assert-MockCalled Show-NotifierToast -Times 2 -Exactly -Scope It
     }
 
     It 'трей: ошибка API в журнале работающего сеанса — уведомление «Ошибка» (после паузы для хука), один раз' {
@@ -262,7 +254,7 @@ Describe 's_013_01 · завис или упал, «Готово» после д
         $g.Title | Should -Be 'shop'
         $g.State | Should -Be 'permission'
         $g.StateText | Should -Be '3 сеанса'
-        $g.Meta | Should -Be 'Нужно разрешение 1 · Ждёт ответа 1 · Работает 1'
+        $g.Meta | Should -Be 'Нужно разрешение 1 · Готово 1 · Работает 1'
         $l[2].Child | Should -Be $true
         $l = Get-NotifierGroupedCards -Cards $cards -MinSessions 4 -Expanded @{ 'Этот ПК|shop' = $true }
         (@($l) | ForEach-Object { $_.Id }) -join ',' | Should -Be 'p,group:Этот ПК|shop,a1,a2,a3,b1'

@@ -13,6 +13,16 @@ using System.Windows.Forms;
 namespace ClaudeNotifier.Ui {
     public sealed partial class NotchView {
         string search = "", reply = "";
+        // Черновики ответа по сеансам: переключились на другой сеанс — текст остаётся у своего.
+        readonly Dictionary<string, string> drafts = new Dictionary<string, string>();
+
+        void SwitchTo(string id) {
+            NotchItem cur = Selected;
+            if (cur != null) { if (reply.Length > 0) drafts[cur.Id] = reply; else drafts.Remove(cur.Id); }
+            SelectedId = id;
+            string d; reply = drafts.TryGetValue(id, out d) ? d : "";
+            replyOn = reply.Length > 0;
+        }
         bool searchOn, replyOn;
         DateTime replySentAt = DateTime.MinValue;
 
@@ -94,7 +104,8 @@ namespace ClaudeNotifier.Ui {
         public bool HandleChar(char c) {
             if (!Expanded || char.IsControl(c)) return false;
             if (replyOn) { if (reply.Length < 2000) reply += c; UserKey(); Invalidate(); return true; }   // маскот кивает на каждую клавишу
-            if (Page == "answer" && CanTextReply(Selected)) { replyOn = true; reply += c; UserKey(); Invalidate(); return true; }
+            // Главная и страница ответа: начали печатать — это ответ выбранному сеансу (поиск — Ctrl+F).
+            if ((Page == "answer" || (Page == "home" && !searchOn)) && CanTextReply(Selected)) { replyOn = true; reply += c; UserKey(); Invalidate(); return true; }
             if (Page == "home") { searchOn = true; if (search.Length < 60) search += c; Invalidate(); return true; }
             return false;
         }
@@ -153,7 +164,7 @@ namespace ClaudeNotifier.Ui {
             if (it == null || text.Length == 0) return;
             EventHandler<NotchEventArgs> h = Command;
             if (h != null) h(this, new NotchEventArgs("text", it.Id, text, Point.Empty));
-            reply = ""; replyOn = false; replySentAt = DateTime.UtcNow;
+            reply = ""; replyOn = false; replySentAt = DateTime.UtcNow; drafts.Remove(it.Id);
             Approve();   // отправили — маскот кивает
             WakeUi(); Invalidate();
         }
@@ -175,7 +186,7 @@ namespace ClaudeNotifier.Ui {
             NotchItem sel = Selected;
             int i = sel != null ? list.FindIndex(delegate (NotchItem x) { return x.Id == sel.Id; }) : -1;
             i = ((i < 0 ? 0 : i + d) % list.Count + list.Count) % list.Count;
-            SelectedId = list[i].Id;
+            SwitchTo(list[i].Id);
             ResetScroll("answer");
             Invalidate();
         }

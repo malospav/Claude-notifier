@@ -92,7 +92,7 @@ function Format-NotifierTrayTooltip {
     if ($count.permission) { $parts += "$($count.permission) ждёт разрешения" }
     if ($count.error) { $parts += "$($count.error) с ошибкой" }
     if ($count.working) { $parts += "$($count.working) работает" }
-    if ($count.waiting) { $parts += "$($count.waiting) ждёт ответа" }
+    if ($count.waiting) { $parts += "$($count.waiting) готово" }
     if ($parts.Count -eq 0) { return 'Claude · сеансов нет' }
     $text = 'Claude · ' + ($parts -join ' · ')
     if ($text.Length -gt 63) { $text = $text.Substring(0, 62) + [char]0x2026 }

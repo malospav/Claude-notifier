@@ -3,6 +3,8 @@
     . (Join-Path $repoRoot 'src\ClaudeNotifier.Tray.ps1')
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [void](Import-NotifierUi)
+    # Прежние маскоты и игры выключены (маскот один — Claude, только статус), но код остался: проверяем его включённым.
+    [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $false; [ClaudeNotifier.Ui.NotchView]::Playful = $true
 
     function New-Item2([string]$Id, [string]$State, [string[]]$Actions = @()) {
         $it = New-Object ClaudeNotifier.Ui.NotchItem
@@ -30,7 +32,7 @@ Describe 's_018_01 · взаимодействие с главным маско�
         $h = Get-NotifierNotchHint -Session $s -State 'working' -Title 'shop' -Now $now
         $h | Should -Be "shop: работает 12 мин`nСейчас: Edit: Notch.cs`nКонтекст: 41 %"
         $s.since = '2026-11-19T07:55:00.000Z'
-        (Get-NotifierNotchHint -Session $s -State 'waiting' -Now $now) | Should -Be "ждёт ответа 2 ч 5 мин`nКонтекст: 41 %"
+        (Get-NotifierNotchHint -Session $s -State 'waiting' -Now $now) | Should -Be "готово 2 ч 5 мин`nКонтекст: 41 %"
         $p = Get-NotifierNotchHint -Session ([pscustomobject]@{ since = '2026-11-19T09:59:40.000Z' }) -State 'permission' -Now $now
         $p | Should -Be "ждёт разрешения меньше минуты`nЩёлкните по маскоту — кнопки ответа прямо здесь"
     }
@@ -130,3 +132,5 @@ Describe 's_018_01 · взаимодействие с главным маско�
         finally { $g.Dispose(); $bmp.Dispose() }
     }
 }
+
+AfterAll { [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $true; [ClaudeNotifier.Ui.NotchView]::Playful = $false }

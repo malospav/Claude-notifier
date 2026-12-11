@@ -92,6 +92,25 @@ function Get-NotifierContextAlerts {
     return $events
 }
 
+# --- «Готово»: звать только если Claude что-то спросил ---
+
+function Test-NotifierDoneAsks {
+    <#
+    .SYNOPSIS
+    $true — в конце ответа Claude вопрос к вам (по журналу сеанса, иначе по превью события): «Готово» стоит
+    показать. Без вопроса Claude просто закончил — статус в шторке, без уведомления и звука. Напоминания — всегда.
+    #>
+    param([Parameter(Mandatory = $true)]$Event, [AllowEmptyCollection()][AllowNull()][object[]]$Sessions = @())
+    if ($Event.PSObject.Properties['reminder'] -and $Event.reminder) { return $true }
+    $preview = ''
+    if ($Event.PSObject.Properties['preview']) { $preview = [string]$Event.preview }
+    $s = $null
+    if ($Event.PSObject.Properties['session_id'] -and $Event.session_id) { $s = @($Sessions | Where-Object { $_ -and [string]$_.session_id -eq [string]$Event.session_id }) | Select-Object -First 1 }
+    if ($null -eq $s) { $s = $Event }
+    try { return ((Get-NotifierSessionQuestion -Session $s -Fallback $preview) -ne '') }
+    catch { return (Test-NotifierAnswerAsks $preview) }
+}
+
 # --- «Готово» только после долгих задач ---
 
 function Test-NotifierQuickTask {
@@ -547,6 +566,10 @@ function Get-NotifierForgottenReminders {
     $alive = @{}
     foreach ($s in $Sessions) {
         if ($null -eq $s -or [string]$s.state -ne 'waiting') { continue }
+        # Напоминать только о вопросах: просто закончивший сеанс вас не ждёт.
+        $asks = $false
+        try { $asks = Test-NotifierSessionAsks -Session $s -Fallback ([string]$s.preview) } catch { }
+        if (-not $asks) { continue }
         $sid = [string]$s.session_id
         if (Test-NotifierSessionMuted $sid $Prefs) { continue }
         $since = [DateTimeOffset]::MinValue
@@ -565,7 +588,7 @@ function Get-NotifierForgottenReminders {
             reminder   = $true
             session_id = $sid
             title      = "Всё ещё ждёт ответа $([char]0x00B7) $name"
-            preview    = "Claude закончил $([int][Math]::Floor($age)) мин назад и ждёт вас"
+            preview    = "Claude спросил $([int][Math]::Floor($age)) мин назад и ждёт вас"
         }
     }
     foreach ($k in @($script:Forgotten.Keys)) { if (-not $alive.ContainsKey($k)) { $script:Forgotten.Remove($k) } }
@@ -579,6 +602,8 @@ function Invoke-NotifierReminders {
     $config = Get-NotifierConfig -DataRoot $DataRoot
     $prefs = Get-NotifierSessionPrefs -DataRoot $DataRoot
     foreach ($ev in (Get-NotifierPermissionReminders -Pending $script:Pending -Config $config -Sessions $Sessions -Prefs $prefs)) { $script:TrayQueue.Enqueue($ev) }
+    # Напоминаний «забытый сеанс» больше нет: сеанс, который вас ждёт, и так наверху шторки в группе «Ждёт вас».
+    return
     $idle = Get-NotifierIdleSeconds
     foreach ($ev in (Get-NotifierForgottenReminders -Sessions $Sessions -Config $config -Prefs $prefs)) {
         if ($script:TrayNoOutput -or -not (Test-NotifierPushDue -Event $ev -Config $config -IdleSeconds $idle)) { continue }
