@@ -19,9 +19,6 @@ $NotifierStrings = @{
     'state.error'      = 'Ошибка'
 }
 
-# Маскоты шторки (ClaudeNotifier.Ui.Mascot.Kinds): 3D-сфинкс и плоские векторные.
-$script:Mascots = @('flatsphynx', 'flame', 'boxcat', 'penguin', 'kitty', 'ghost', 'mochi', 'dino', 'frog', 'reaper', 'onigiri', 'cupcat', 'fox', 'leaf', 'bee')
-
 function Get-NotifierDefaultConfig {
     <#
     .SYNOPSIS
@@ -43,7 +40,7 @@ function Get-NotifierDefaultConfig {
         # cliWaitSeconds: в CLI хук может выполняться до показа диалога — по умолчанию не ждём, чтобы не задерживать его.
         # remindMinutes: запрос висит без ответа — повторить уведомление через столько минут (до 3 раз; 0 — не напоминать).
         approvals       = @{ enabled = $true; waitSeconds = 600; cliWaitSeconds = 0; remindMinutes = 3 }
-        quickReplies    = @{ enabled = $true; minutes = 240; texts = @('Продолжай', 'Да', 'Нет') }   # texts — свои кнопки, 1–5 шт. до 40 знаков (в уведомлении Windows не больше 5)
+        quickReplies    = @{ enabled = $true; minutes = 720; texts = @('Продолжай', 'Да', 'Нет') }   # texts — свои кнопки, 1–5 шт. до 40 знаков (в уведомлении Windows не больше 5)
         showPrompt      = $false  # хранить начало запроса пользователя для подробностей сеанса (по умолчанию нет — приватность)
         context         = @{ enabled = $true; warnPercent = 85 }   # уведомление «контекст почти заполнен» (скоро автосжатие)
         hotkey          = @{ enabled = $true; keys = 'auto' }      # keys — сочетание (Get-NotifierHotKeyChoices); auto — Win+Shift+C, а если занято — Ctrl+Alt+C
@@ -54,7 +51,7 @@ function Get-NotifierDefaultConfig {
         update          = @{ enabled = $true; channel = 'release' }   # раз в 6 ч проверять обновление на GitHub (app\version.json); channel — release (последний выпуск, иначе main) | main
         budget          = @{ enabled = $false; daily = 20 }        # расход за сегодня (примерно, по ценам API) дошёл до суммы, $ — одно уведомление в день
         inactive        = @{ enabled = $true; hours = 2 }          # «Ждёт ответа» дольше стольких часов — в свёрнутую строку «Неактивные»
-        notch           = @{ enabled = $true; screen = ''; position = 'center'; mascot = 'flatsphynx'; mascots = @{}; stats = $true; attention = $true; sounds = $true; seasonal = $true; byProject = $false; limitResume = $true; digest = $true; digestHour = 18; inline = $true; theme = 'dark'; size = 'normal'; color = 'none' }   # theme — dark | light | auto (как в Windows); size — compact | normal | large   # inline — пока вы за ПК, уведомления показывает шторка (без всплывающих окон Windows)   # sounds — звуки маскота; seasonal — наряды (ночной колпак, праздники); digest — сводка дня во «выдохе» шторки после digestHour   # stats — загрузка ПК (ЦП, ГП, память) посередине свёрнутой шторки   # mascot — flatsphynx | flame | boxcat | penguin | kitty | ghost | mochi | dino | frog | reaper | onigiri | cupcat | fox | leaf | bee; mascots — свой у сеансов с других устройств: { id устройства: маскот }   # шторка вверху экрана; screen — имя монитора ('' — второй), position — left | center | right
+        notch           = @{ enabled = $true; screen = ''; position = 'center'; stats = $true; attention = $true; limitResume = $true; digest = $true; digestHour = 18; inline = $true; theme = 'dark'; size = 'normal' }   # theme — dark | light | auto (как в Windows); size — compact | normal | large   # inline — пока вы за ПК, уведомления показывает шторка (без всплывающих окон Windows)   # digest — сводка дня во «выдохе» шторки после digestHour   # stats — загрузка ПК (ЦП, ГП, память) посередине свёрнутой шторки   # шторка вверху экрана; screen — имя монитора ('' — второй), position — left | center | right   # прежние mascot, mascots, sounds, seasonal, byProject, color не читаются (маскот один — Claude)
         quiet           = @{ enabled = $false; schedule = '' }     # звук выключен (кнопка в шторке); schedule — ещё и по расписанию «HH:mm-HH:mm» ('' — нет)
         smartQuiet      = @{ enabled = $true }                     # игра на весь экран, презентация, звонок — уведомления копятся и приходят сводкой
         voice           = @{ enabled = $false; idle = 5 }          # вас нет за ПК дольше idle минут — ещё и голосом Windows
@@ -359,7 +356,7 @@ function Get-NotifierConfigUncached {
             if ($att.value -is [bool]) { $config.notch.attention = $att.value }
             else { Write-NotifierLog -Level WARN -Message "config.json: 'notch.attention' должно быть true/false" -DataRoot $DataRoot }
         }
-        foreach ($flag in @('sounds', 'seasonal', 'digest', 'inline', 'byProject', 'limitResume')) {
+        foreach ($flag in @('digest', 'inline', 'limitResume')) {
             $fv = Get-JsonProperty $notch.value $flag
             if (-not $fv.found) { continue }
             if ($fv.value -is [bool]) { $config.notch[$flag] = $fv.value }
@@ -370,7 +367,7 @@ function Get-NotifierConfigUncached {
             if ($stats.value -is [bool]) { $config.notch.stats = $stats.value }
             else { Write-NotifierLog -Level WARN -Message "config.json: 'notch.stats' должно быть true/false" -DataRoot $DataRoot }
         }
-        foreach ($pair in @(@('theme', @('dark', 'light', 'auto')), @('size', @('compact', 'normal', 'large')), @('color', @('none', 'h60', 'h120', 'h180', 'h240', 'h300', 'pastel', 'mono')))) {
+        foreach ($pair in @(@('theme', @('dark', 'light', 'auto')), @('size', @('compact', 'normal', 'large')))) {
             $pv = Get-JsonProperty $notch.value $pair[0]
             if (-not $pv.found) { continue }
             if ($pair[1] -contains [string]$pv.value) { $config.notch[$pair[0]] = [string]$pv.value }
@@ -380,19 +377,6 @@ function Get-NotifierConfigUncached {
         if ($pos.found) {
             if (@('left', 'center', 'right') -contains [string]$pos.value) { $config.notch.position = [string]$pos.value }
             else { Write-NotifierLog -Level WARN -Message "config.json: 'notch.position' должно быть left, center или right" -DataRoot $DataRoot }
-        }
-        $mascot = Get-JsonProperty $notch.value 'mascot'
-        if ($mascot.found -and [string]$mascot.value -eq 'sphynx') { $mascot.value = 'flatsphynx' }   # объёмного сфинкса больше нет
-        if ($mascot.found) {
-            if ($script:Mascots -contains [string]$mascot.value) { $config.notch.mascot = [string]$mascot.value }
-            else { Write-NotifierLog -Level WARN -Message "config.json: 'notch.mascot' должно быть одним из: $($script:Mascots -join ', ')" -DataRoot $DataRoot }
-        }
-        $mascots = Get-JsonProperty $notch.value 'mascots'
-        if ($mascots.found -and $mascots.value -is [System.Management.Automation.PSCustomObject]) {
-            foreach ($p in $mascots.value.PSObject.Properties) {
-                $mv = [string]$p.Value; if ($mv -eq 'sphynx') { $mv = 'flatsphynx' }
-                if ($script:Mascots -contains $mv) { $config.notch.mascots[[string]$p.Name] = $mv }
-            }
         }
     }
     Merge-OptionSection $config $user 'smartQuiet' @{} $DataRoot
@@ -405,7 +389,7 @@ function Get-NotifierConfigUncached {
         }
     }
     elseif ($pr.found -and $null -ne $pr.value) { Write-NotifierLog -Level WARN -Message "config.json: 'projects' должно быть объектом { проект: important | off }" -DataRoot $DataRoot }
-    Merge-OptionSection $config $user 'quickReplies' @{ minutes = @(1, 240) } $DataRoot
+    Merge-OptionSection $config $user 'quickReplies' @{ minutes = @(1, 1440) } $DataRoot   # до суток: хук Stop ждёт столько же
     # Свои тексты быстрых ответов: непустые строки до 40 знаков, не больше 5; иначе — по умолчанию.
     $qr = Get-JsonProperty $user 'quickReplies'
     if ($qr.found -and $qr.value -is [System.Management.Automation.PSCustomObject]) {

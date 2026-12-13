@@ -180,8 +180,6 @@ function Invoke-NotifierQueueTick {
         $script:SessionsDirty = $true
         if (-not $script:TrayNoOutput -and (Test-NotifierNotchActive)) {
             [ClaudeNotifier.Ui.NotchHost]::Peek("Из очереди $([char]0x00B7) $([string]$s.project): $short", 4500)
-            [ClaudeNotifier.Ui.NotchHost]::React($sid, 'joy')            # маскот сеанса рад новому заданию
-            [ClaudeNotifier.Ui.NotchHost]::CompanionReact('ok')          # помощник (если открыта страница очереди) кивает
         }
     }
     if ($dirty) { Save-NotifierJsonMap -Name $script:QueueFile -Map $map -DataRoot $DataRoot }
@@ -285,7 +283,7 @@ function Invoke-NotifierLimitResumeTick {
         $msg = if ($how) { "Лимит сброшен $([char]0x2014) «$project» продолжил работу" } else { "Лимит сброшен $([char]0x2014) можно продолжить «$project»" }
         Write-NotifierLog -Level INFO -Message "auto: $msg ($(if ($how) { $how } else { 'без доставки' }))" -DataRoot $DataRoot
         if ($script:TrayNoOutput) { continue }
-        if (Test-NotifierNotchActive) { [ClaudeNotifier.Ui.NotchHost]::Notice($msg, 6000); [ClaudeNotifier.Ui.NotchHost]::React($sid, 'joy') }
+        if (Test-NotifierNotchActive) { [ClaudeNotifier.Ui.NotchHost]::Notice($msg, 6000) }
         else { [void](Show-NotifierToast -Event ([pscustomobject]@{ type = 'done'; title = 'Лимит сброшен'; preview = $msg; session_id = $sid }) -DataRoot $DataRoot) }
     }
     if ($dirty) { Save-NotifierJsonMap -Name $script:LimitWaitFile -Map $map -DataRoot $DataRoot }

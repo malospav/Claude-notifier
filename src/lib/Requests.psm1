@@ -194,7 +194,8 @@ function Wait-NotifierReply {
     <#
     .SYNOPSIS
     Ждёт быстрого ответа для сеанса. Возвращает текст или $null (истекло время, ожидание снято, его занял
-    более новый хук). Файлы своего ожидания удаляет.
+    более новый хук). Файлы своего ожидания удаляет. Первые 10 минут проверяет часто (PollMs), дальше — раз в
+    2 с: ожидание длится до суток, а ответ через пару секунд после нажатия никто не заметит.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Wait, [string]$DataRoot, [int]$PollMs = 400)
@@ -204,6 +205,7 @@ function Wait-NotifierReply {
     $textPath = Join-Path $dir "reply-$name.txt"
     $deadline = [DateTimeOffset]::Parse($Wait.expires).UtcDateTime
     $mine = $true
+    $started = [DateTime]::UtcNow
     try {
         while ([DateTime]::UtcNow -lt $deadline) {
             if (-not (Test-Path -LiteralPath $waitPath)) { $mine = $false; return $null }
@@ -214,7 +216,7 @@ function Wait-NotifierReply {
                 Remove-Item -LiteralPath $textPath -Force -ErrorAction SilentlyContinue
                 return $text
             }
-            Start-Sleep -Milliseconds $PollMs
+            Start-Sleep -Milliseconds $(if (([DateTime]::UtcNow - $started).TotalMinutes -lt 10) { $PollMs } else { [Math]::Max($PollMs, 2000) })
         }
         return $null
     }

@@ -35,6 +35,7 @@ namespace ClaudeNotifier.Ui {
         public int Queued;               // заданий в очереди
         public string Changes = "";      // изменения в файлах: «3 файла · +120 −14» (' — не менял)
         public string NoReply = "";      // ответить отсюда нельзя — почему и где отвечать
+        public bool Offline;             // устройство сеанса давно не на связи — отдельная группа, не зовёт
         public object Tag;
     }
 
@@ -161,7 +162,7 @@ namespace ClaudeNotifier.Ui {
                 if (!(movingLastTick && Animate && !Paused && !away) && anim.Interval != want) anim.Interval = want;
                 SetAbsent(Paused || away);   // ушли — копим события; вернулись — сводка
                 if (Paused || away) { wasAway = true; return; }
-                if (wasAway) { wasAway = false; Greet(); Invalidate(); return; }   // вернулись — встречает
+                if (wasAway) { wasAway = false; Invalidate(); return; }
                 // Игра или видео на весь экран на этом мониторе — свёрнутая шторка не анимируется (кадр раз в секунду).
                 if (!Expanded && FullscreenOver()) { if (anim.Interval != 1000) anim.Interval = 1000; fullscreenPaused = true; return; }
                 if (fullscreenPaused) { fullscreenPaused = false; Invalidate(); return; }
@@ -175,7 +176,7 @@ namespace ClaudeNotifier.Ui {
                     if (v != statsShown) { statsShown = v; statsNew = true; }
                 }
                 if (!painted) { Invalidate(); return; }
-                // Главный маскот летит, его гладят, тыкнули, разбудили — перерисовать целиком.
+                // Кнопки решения у маскота, пружины маскотов, переходы интерфейса — перерисовать целиком.
                 bool playing = PlayTick(), moving = StepMotions(), ui = UiTick();
             movingLastTick = (playing || moving || ui) && Animate;
             if (playing || moving || ui) {
@@ -353,7 +354,7 @@ namespace ClaudeNotifier.Ui {
             RectangleF fr = r; fr.Offset(origin.X, origin.Y);
             faceRects.Add(fr);
             if (it == null) {
-                if (main) { CatMood m0 = new CatMood(); ApplyReaction(null, m0, true); MotionMood(MotionFor(null), null, m0, r, 0); PaintPlayFace(g, r, null, m0, 0); }
+                if (main) { CatMood m0 = new CatMood(); MotionMood(MotionFor(null), null, m0, r, 0); PaintPlayFace(g, r, null, m0, 0); }
                 else Mascot.Paint(g, r, "none", T, 0, Animate, null);
                 return;
             }
@@ -372,7 +373,6 @@ namespace ClaudeNotifier.Ui {
                     md.AhaAge = (float)(ph % 0.8);
                 }
             }
-            ApplyReaction(it, md, main);
             FaceMotion fm = MotionFor(it);
             MotionMood(fm, it, md, r, seed);
             if (main) { PaintPlayFace(g, r, it, md, seed); return; }
@@ -385,7 +385,6 @@ namespace ClaudeNotifier.Ui {
             if (Page == page) return;
             SnapPage();   // снимок старой страницы — он растает поверх новой
             SetTip(null, Rectangle.Empty);   // подсказка старой страницы не висит над новой
-            if (page == "devices") Cue("wave"); else if (page != "home") Cue("page");   // маскот поворачивается к странице
             Page = page;
             MarkPageShown(false);   // строки новой страницы въезжают каскадом
             EventHandler h = PageChanged; if (h != null) h(this, EventArgs.Empty);
@@ -1238,9 +1237,10 @@ namespace ClaudeNotifier.Ui {
         }
 
         // Группа сеанса в списке: need — ждёт вас (разрешение, ошибка, вопрос в конце ответа), work — работает,
-        // done — закончил и ничего не спросил.
+        // done — закончил и ничего не спросил, off — устройство сеанса не на связи (что там сейчас, неизвестно).
         public static string Bucket(NotchItem it) {
             if (it == null) return "done";
+            if (it.Offline) return "off";
             if (it.State == "permission" || it.State == "error" || it.WaitSince > 0) return "need";
             if (it.State == "working" || it.State == "stalled") return "work";
             return "done";
@@ -1251,7 +1251,7 @@ namespace ClaudeNotifier.Ui {
             NotchItem sel = Selected;
             int h = theme.S(12) * 2, n = 0;
             if (SearchActive) h += theme.S(38);
-            foreach (string b in new string[] { "need", "work", "done" }) {
+            foreach (string b in new string[] { "need", "work", "done", "off" }) {
                 int c = 0;
                 foreach (NotchItem it in items) if ((sel == null || it.Id != sel.Id) && Matches(it) && Bucket(it) == b) c++;
                 if (c == 0) continue;
@@ -1261,8 +1261,8 @@ namespace ClaudeNotifier.Ui {
             return n == 0 ? 0 : h;
         }
 
-        static string BucketTitle(string b) { return b == "need" ? "Ждёт вас" : b == "work" ? "Работает" : "Готово"; }
-        static string BucketState(string b) { return b == "need" ? "permission" : b == "work" ? "working" : "waiting"; }
+        static string BucketTitle(string b) { return b == "need" ? "Ждёт вас" : b == "work" ? "Работает" : b == "off" ? "Нет связи" : "Готово"; }
+        static string BucketState(string b) { return b == "need" ? "permission" : b == "work" ? "working" : b == "off" ? "none" : "waiting"; }
 
         // Справа на главной — все остальные сеансы, по группам «Ждёт вас», «Работает», «Готово»: строка — маскот,
         // имя, где идёт (устройство или «Терминал / Приложение») и одной строкой что происходит (вопрос, статус
@@ -1284,7 +1284,7 @@ namespace ClaudeNotifier.Ui {
             }
             chipSlots.Clear();
             int shown = 0, total = 0;
-            foreach (string b in new string[] { "need", "work", "done" }) {
+            foreach (string b in new string[] { "need", "work", "done", "off" }) {
                 List<NotchItem> grp = new List<NotchItem>();
                 foreach (NotchItem it in order) if ((sel == null || it.Id != sel.Id) && Matches(it) && Bucket(it) == b) grp.Add(it);
                 if (grp.Count == 0) continue;
@@ -1565,14 +1565,12 @@ namespace ClaudeNotifier.Ui {
             if (e.Button == MouseButtons.Left && h0 != "mascot") { pressed = h0; AddRipple(h0, e.Location); WakeUi(); Invalidate(); }
             FocusId = null;   // мышь — рамка фокуса клавиатуры больше не нужна
             ChipMouseDown(e, h0);
-            PlayMouseDown(e, h0);
         }
 
         protected override void OnMouseMove(MouseEventArgs e) {
             base.OnMouseMove(e);
             string h = HitAt(e.Location);
             if (ChipMouseMove(e)) return;      // тянут плашку сеанса
-            if (PlayMouseMove(e, h)) return;   // тянут маскота
             if (h != hover) { hover = h; Cursor = h != null ? Cursors.Hand : Cursors.Default; Invalidate(); }
             UpdateTip(e.Location);
         }
@@ -1584,7 +1582,6 @@ namespace ClaudeNotifier.Ui {
             if (!Expanded || SessionPage) return;
             int target; scrolls.TryGetValue(Page, out target);
             scrolls[Page] = Math.Max(0, Math.Min(target - e.Delta / 120 * theme.S(64), Math.Max(0, contentHeight - viewHeight)));
-            if (contentHeight > viewHeight) Cue("scroll", e.Delta < 0 ? 1f : -1f);   // глаза бегут за прокруткой
             WakeUi();
             Invalidate();
         }
@@ -1593,7 +1590,6 @@ namespace ClaudeNotifier.Ui {
             base.OnMouseUp(e);
             if (pressed != null) { pressed = null; WakeUi(); Invalidate(); }
             if (ChipMouseUp(e)) return;   // перенесли плашку сеанса
-            if (PlayMouseUp(e)) return;   // бросили маскота или щёлкнули по нему
             string hit = HitAt(e.Location);
             if (e.Button == MouseButtons.Right) {
                 // Правый щелчок по сеансу (плашка или большая карточка) — меню сеанса в трее.
@@ -1616,7 +1612,7 @@ namespace ClaudeNotifier.Ui {
             string id = sel != null ? sel.Id : "";
             EventHandler<NotchEventArgs> h = Command;
             if (hit.StartsWith("section:")) {
-                int si; if (int.TryParse(hit.Substring(8), out si)) { if (si != SettingsSection) { SnapPage(); MarkPageShown(false); Cue("section"); } SettingsSection = si; ResetScroll("settings"); Invalidate(); }
+                int si; if (int.TryParse(hit.Substring(8), out si)) { if (si != SettingsSection) { SnapPage(); MarkPageShown(false); } SettingsSection = si; ResetScroll("settings"); Invalidate(); }
                 return;
             }
             if (hit.StartsWith("page:")) {
@@ -1627,7 +1623,6 @@ namespace ClaudeNotifier.Ui {
                 return;
             }
             if (hit == "mascot") { MascotClick(); return; }
-            if (hit == "sound") Cue(SoundOff ? "sound-on" : "sound-off");   // выключили звук — «тсс», включили — подпрыгнул
             if (ExtraClick(hit, p)) return;
             if (hit == "reply-field") {
                 replyOn = true; searchOn = false;
@@ -1650,7 +1645,7 @@ namespace ClaudeNotifier.Ui {
                 return;
             }
             string kind = hit, action = null;
-            if (hit.StartsWith("act:")) { kind = "action"; action = hit.Substring(4); MarkSent(action); Approve(); }   // решение — маскот кивает
+            if (hit.StartsWith("act:")) { kind = "action"; action = hit.Substring(4); MarkSent(action); }
             else if (hit.StartsWith("set:")) {
                 kind = "set"; id = hit.Substring(4);
                 // Селект: список — под левым краем кнопки и не уже её (ширина — в action).
@@ -1659,7 +1654,6 @@ namespace ClaudeNotifier.Ui {
             }
             else if (hit.StartsWith("row:")) {
                 kind = "row";
-                CompanionReact("ok");   // нажали кнопку в строке — помощник кивает
                 string rest = hit.Substring(4);
                 int c = rest.IndexOf(':');
                 if (c >= 0) { id = rest.Substring(0, c); action = rest.Substring(c + 1); } else { id = rest; }
@@ -1668,8 +1662,7 @@ namespace ClaudeNotifier.Ui {
             // Тумблер переключается сразу (трей запишет настройку и пришлёт строки заново).
             if (kind == "set") foreach (NotchRow row in Rows(Page)) {
                 if (row.Key != id) continue;
-                if (row.Kind == "switch") { row.On = !row.On; Invalidate(); CompanionReact(row.On ? "ok" : "off"); }   // помощник: включили — рад, выключили — жмурится
-                else if (row.Kind == "choice") CompanionReact("look");                                             // заглядывает в список
+                if (row.Kind == "switch") { row.On = !row.On; Invalidate(); }
             }
             if (h != null) h(this, new NotchEventArgs(kind, id, action, p));
         }
@@ -2173,11 +2166,6 @@ namespace ClaudeNotifier.Ui {
         // Сообщение: в раскрытой шторке — плашкой внизу, в свёрнутой — «выдохом».
         public static void SetUpdate(bool on) { Post(delegate (NotchForm f) { if (f.View.UpdateAvailable != on) { f.View.UpdateAvailable = on; f.View.Invalidate(); } }); }
         public static void Notice(string text, int ms) { Post(delegate (NotchForm f) { if (f.View.Expanded) f.View.Notice(text, ms); else f.View.StartPeek(text, null, ms); }); }
-        public static void React(string id, string kind) { Post(delegate (NotchForm f) { f.View.React(id, kind); }); }
-        public static void CompanionReact(string kind) { Post(delegate (NotchForm f) { f.View.CompanionReact(kind); }); }
-        // Уровень маскота: сколько задач выполнено (xp) и сколько нужно до следующего (next); LevelUp — салют и «выдох».
-        public static void SetLevel(int level, int xp, int next) { NotchView.MascotLevel = Math.Max(1, level); NotchView.LevelXp = xp; NotchView.LevelNext = next; }
-        public static void LevelUp(int level, string text) { Post(delegate (NotchForm f) { f.View.LevelUp(level, text); }); }
         public static void SetExpanded(bool expanded, string page) { Post(delegate (NotchForm f) { f.SetExpanded(expanded, page); }); }
         // Обновление: ход — в сценке на странице «Обновление»; ShowUpdate ещё и раскрывает шторку на ней (без клавиатуры).
         public static void SetUpdateProgress(string phase, double pct, string detail) {

@@ -53,14 +53,25 @@ Describe 's_003_01 · Get-SessionWindow' {
         Mock -ModuleName Window Get-ParentProcessInfo { switch ($ProcessId) { 100 { @{ ParentId = 200; Name = 'powershell.exe' } } 200 { @{ ParentId = 300; Name = 'cmd.exe' } } 300 { @{ ParentId = 400; Name = 'claude.exe' } } 400 { @{ ParentId = 1; Name = 'claude.exe' } } 1 { @{ ParentId = 0; Name = 'explorer.exe' } } } }
         Mock -ModuleName Window Get-ProcessMainWindow { [int64]0 }
         Mock -ModuleName Window Get-ConsoleRootWindow { [int64]0 }
+        Mock -ModuleName Window Get-NotifierClaudeAppWindow { [int64]0 }
         $w = Get-SessionWindow -Origin desktop -ProcessId 100
         $w.hwnd | Should -Be 0
         $w.pid | Should -Be 300
     }
 
+    It 'desktop: среди предков окна нет — окно приложения Claude' {
+        Mock -ModuleName Window Get-ParentProcessInfo { switch ($ProcessId) { 100 { @{ ParentId = 300; Name = 'claude.exe' } } 300 { @{ ParentId = 0; Name = 'claude.exe' } } } }
+        Mock -ModuleName Window Get-ProcessMainWindow { [int64]0 }
+        Mock -ModuleName Window Get-NotifierClaudeAppWindow { [int64]888 }
+        (Get-SessionWindow -Origin desktop -ProcessId 100).hwnd | Should -Be 888
+        Mock -ModuleName Window Get-ConsoleRootWindow { [int64]0 }
+        (Get-SessionWindow -Origin cli -ProcessId 100).hwnd | Should -Be 0   # терминал — не приложение
+    }
+
     It 'цикл в дереве процессов не зацикливает обход' {
         Mock -ModuleName Window Get-ParentProcessInfo { if ($ProcessId -eq 10) { @{ ParentId = 11; Name = 'a.exe' } } else { @{ ParentId = 10; Name = 'b.exe' } } }
         Mock -ModuleName Window Get-ProcessMainWindow { [int64]0 }
+        Mock -ModuleName Window Get-NotifierClaudeAppWindow { [int64]0 }
         $w = Get-SessionWindow -Origin desktop -ProcessId 10
         $w.hwnd | Should -Be 0
         $w.pid | Should -Be 0

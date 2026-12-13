@@ -124,6 +124,12 @@ Describe 's_006_01 · живые сеансы' {
         Mock -ModuleName Sessions Test-SessionWindow { $true }
         Test-NotifierSessionAlive -Session ([pscustomobject]@{ window = [pscustomobject]@{ hwnd = 123; pid = 0 } }) | Should -Be $true
     }
+
+    It 'сеанс из приложения Claude: старое окно пропало (приложение перезапускали) — сеанс жив' {
+        Mock -ModuleName Sessions Test-SessionWindow { $false }
+        Test-NotifierSessionAlive -Session ([pscustomobject]@{ origin = 'desktop'; window = [pscustomobject]@{ hwnd = 123; pid = 0 } }) | Should -Be $true
+        ((Get-NotifierClaudeAppWindow) -is [int64]) | Should -Be $true
+    }
 }
 
 Describe 's_006_01 · порядок и форматирование' {

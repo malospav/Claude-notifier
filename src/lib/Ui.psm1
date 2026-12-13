@@ -101,29 +101,6 @@ function Format-NotifierTrayTooltip {
 
 $script:UiImportError = $null
 
-# Эталонные картинки маскотов (tests\golden): каждый маскот в каждом статусе, кадр без анимации.
-$script:GoldenStates = @('waiting', 'working', 'permission', 'error', 'none')
-
-function Get-NotifierGoldenStates { return $script:GoldenStates }
-
-function New-NotifierMascotFrame {
-    <#
-    .SYNOPSIS
-    Кадр маскота для сравнения с эталоном: Width×Height на чёрном фоне, без анимации (t = 0), seed = 1.
-    Возвращает Bitmap (освобождает вызывающий).
-    #>
-    param([Parameter(Mandatory = $true)][string]$Kind, [Parameter(Mandatory = $true)][string]$State, [int]$Width = 104, [int]$Height = 84)
-    $bmp = New-Object System.Drawing.Bitmap $Width, $Height
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    try {
-        $g.Clear([System.Drawing.Color]::Black)
-        $r = New-Object System.Drawing.RectangleF(($Width * 0.12), ($Height * 0.16), ($Width * 0.76), ($Height * 0.74))
-        [ClaudeNotifier.Ui.Mascot]::PaintKind($g, $r, $Kind, $State, 0, 1, $false, $null)
-    }
-    finally { $g.Dispose() }
-    return $bmp
-}
-
 function Compare-NotifierBitmap {
     <#
     .SYNOPSIS
@@ -166,4 +143,4 @@ function Get-NotifierUiImportError {
     return $script:UiImportError
 }
 
-Export-ModuleMember -Function Import-NotifierUi, Get-NotifierUiImportError, Get-NotifierTrayState, Format-NotifierTrayTooltip, Get-NotifierGoldenStates, New-NotifierMascotFrame, Compare-NotifierBitmap
+Export-ModuleMember -Function Import-NotifierUi, Get-NotifierUiImportError, Get-NotifierTrayState, Format-NotifierTrayTooltip, Compare-NotifierBitmap

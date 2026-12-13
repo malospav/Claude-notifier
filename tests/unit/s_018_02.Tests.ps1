@@ -3,138 +3,7 @@
     . (Join-Path $repoRoot 'src\ClaudeNotifier.Tray.ps1')
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [void](Import-NotifierUi)
-    # Прежние маскоты и игры выключены (маскот один — Claude, только статус), но код остался: проверяем его включённым.
-    [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $false; [ClaudeNotifier.Ui.NotchView]::Playful = $true
-    $script:GoldenDir = Join-Path $repoRoot 'tests\golden'
     function Iso([datetime]$T) { return $T.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", [Globalization.CultureInfo]::InvariantCulture) }
-}
-
-Describe 's_018_02 · эталонные картинки маскотов' {
-    BeforeDiscovery {
-        Import-Module (Join-Path $PSScriptRoot '..\..\src\lib\Ui.psm1')
-        [void](Import-NotifierUi)
-        $script:Frames = @(foreach ($k in [ClaudeNotifier.Ui.Mascot]::Kinds) { foreach ($s in (Get-NotifierGoldenStates)) { @{ Kind = $k; State = $s } } })
-    }
-
-    It 'маскот <Kind> в статусе <State> совпадает с эталоном' -TestCases $script:Frames {
-        param($Kind, $State)
-        $path = Join-Path $script:GoldenDir "$Kind-$State.png"
-        Test-Path -LiteralPath $path | Should -Be $true -Because 'эталоны создаёт tools\Update-MascotGoldens.ps1'
-        $gold = New-Object System.Drawing.Bitmap $path
-        $now = New-NotifierMascotFrame -Kind $Kind -State $State
-        try {
-            $diff = Join-Path $TestDrive "$Kind-$State.diff.png"
-            $share = Compare-NotifierBitmap -A $now -B $gold -Diff $diff
-            # До 1 % пикселей — сглаживание на другой машине; больше — у маскота что-то сдвинулось или пропало.
-            $share | Should -BeLessOrEqual 0.01 -Because "отличается $([Math]::Round($share * 100, 1)) % пикселей (картинка отличий: $diff); если рисунок изменён намеренно — tools\Update-MascotGoldens.ps1"
-        }
-        finally { $gold.Dispose(); $now.Dispose() }
-    }
-
-    It 'сравнение замечает поломку: без маскота кадр отличается от эталона' {
-        $gold = New-Object System.Drawing.Bitmap (Join-Path $script:GoldenDir 'fox-waiting.png')
-        $empty = New-Object System.Drawing.Bitmap $gold.Width, $gold.Height
-        $g = [System.Drawing.Graphics]::FromImage($empty); $g.Clear([System.Drawing.Color]::Black); $g.Dispose()
-        try { (Compare-NotifierBitmap -A $empty -B $gold) | Should -BeGreaterThan 0.05 }
-        finally { $gold.Dispose(); $empty.Dispose() }
-    }
-}
-
-Describe 's_018_02 · звуки, реакции и наряды маскота' {
-    AfterEach {
-        [ClaudeNotifier.Ui.MascotSound]::Silent = $false
-        [ClaudeNotifier.Ui.MascotSound]::Enabled = $true
-        [ClaudeNotifier.Ui.MascotSound]::Muted = $false
-        [ClaudeNotifier.Ui.MascotPlay]::FixedNow = $null
-    }
-
-    It 'звуки синтезируются корректным WAV; молчат, если выключены или «Без звука»' {
-        foreach ($n in @('purr', 'boop', 'boing', 'grr', 'yawn')) {
-            $w = [ClaudeNotifier.Ui.MascotSound]::Wave($n, 1.0)
-            [Text.Encoding]::ASCII.GetString($w, 0, 4) | Should -Be 'RIFF'
-            [Text.Encoding]::ASCII.GetString($w, 8, 4) | Should -Be 'WAVE'
-            ($w.Length -gt 2000) | Should -Be $true
-        }
-        [ClaudeNotifier.Ui.MascotSound]::Pitch('dino') | Should -BeLessThan ([ClaudeNotifier.Ui.MascotSound]::Pitch('bee'))
-        [ClaudeNotifier.Ui.MascotSound]::Silent = $true
-        [ClaudeNotifier.Ui.MascotSound]::Reset()
-        [ClaudeNotifier.Ui.MascotSound]::Play('boop', 'fox') | Should -Be $true
-        [ClaudeNotifier.Ui.MascotSound]::Play('boop', 'fox') | Should -Be $false   # не чаще раза в 0,6 с
-        [ClaudeNotifier.Ui.MascotSound]::LastPlayed | Should -Be 'boop:fox'
-        [ClaudeNotifier.Ui.MascotSound]::Reset()
-        [ClaudeNotifier.Ui.MascotSound]::Muted = $true
-        [ClaudeNotifier.Ui.MascotSound]::Play('yawn', 'fox') | Should -Be $false
-        [ClaudeNotifier.Ui.MascotSound]::Muted = $false; [ClaudeNotifier.Ui.MascotSound]::Enabled = $false
-        [ClaudeNotifier.Ui.MascotSound]::Play('yawn', 'fox') | Should -Be $false
-    }
-
-    It 'щелчок по маскоту: тык — «буп», по спящему — зевок; настройки звука и нарядов передаются в шторку' {
-        [ClaudeNotifier.Ui.MascotSound]::Silent = $true
-        [ClaudeNotifier.Ui.MascotSound]::Reset()
-        $v = New-Object ClaudeNotifier.Ui.NotchView
-        try {
-            $it = New-Object ClaudeNotifier.Ui.NotchItem; $it.Id = 'w'; $it.State = 'working'
-            $v.SetItems([ClaudeNotifier.Ui.NotchItem[]]@($it))
-            $v.ClickArea('mascot', [System.Drawing.Point]::Empty)
-            [ClaudeNotifier.Ui.MascotSound]::LastPlayed | Should -Match '^boop:'
-        }
-        finally { $v.Dispose() }
-        $v = New-Object ClaudeNotifier.Ui.NotchView
-        try { $v.SetItems([ClaudeNotifier.Ui.NotchItem[]]@()); $v.ClickArea('mascot', [System.Drawing.Point]::Empty); [ClaudeNotifier.Ui.MascotSound]::LastPlayed | Should -Match '^yawn:' }
-        finally { $v.Dispose() }
-        $script:TrayDataRoot = Join-Path $TestDrive 'flags'
-        New-Item -ItemType Directory $script:TrayDataRoot -Force | Out-Null
-        [IO.File]::WriteAllText((Join-Path $script:TrayDataRoot 'config.json'), '{"notch":{"sounds":false,"seasonal":false},"quiet":{"enabled":true}}')
-        Update-NotifierMascotFlags
-        [ClaudeNotifier.Ui.MascotSound]::Enabled | Should -Be $false
-        [ClaudeNotifier.Ui.MascotSound]::Muted | Should -Be $true
-        [ClaudeNotifier.Ui.MascotPlay]::Seasonal | Should -Be $false
-        [IO.File]::WriteAllText((Join-Path $script:TrayDataRoot 'config.json'), '{}')
-        Update-NotifierMascotFlags
-        [ClaudeNotifier.Ui.MascotPlay]::Seasonal | Should -Be $true
-    }
-
-    It 'реакции: готово — радость, ошибка — паника, лимит — нервничает; напоминание — без реакции' {
-        Get-NotifierEventReaction ([pscustomobject]@{ type = 'done' }) | Should -Be 'joy'
-        Get-NotifierEventReaction ([pscustomobject]@{ type = 'error' }) | Should -Be 'panic'
-        Get-NotifierEventReaction ([pscustomobject]@{ type = 'limit' }) | Should -Be 'nervous'
-        Get-NotifierEventReaction ([pscustomobject]@{ type = 'permission' }) | Should -Be ''
-        Get-NotifierEventReaction ([pscustomobject]@{ type = 'done'; reminder = $true }) | Should -Be ''
-        $f = New-Object ClaudeNotifier.Ui.NotchForm
-        try {
-            $it = New-Object ClaudeNotifier.Ui.NotchItem; $it.Id = 'a'; $it.State = 'waiting'
-            $f.View.SetItems([ClaudeNotifier.Ui.NotchItem[]]@($it))
-            $f.View.React('a', 'joy'); $f.View.ReactionOf('a') | Should -Be 'joy'
-            $f.View.React('нет-такого', 'nervous'); $f.View.ReactionOf('') | Should -Be 'nervous'   # без сеанса — главный маскот
-            $f.View.React('a', 'dance'); $f.View.ReactionOf('a') | Should -Be 'joy'                  # неизвестная — не меняет
-            $sz = $f.SizeFor(); $f.ClientSize = $sz
-            $bmp = New-Object System.Drawing.Bitmap $sz.Width, $sz.Height
-            try { $f.View.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle(0, 0, $sz.Width, $sz.Height))) } finally { $bmp.Dispose() }
-        }
-        finally { $f.Dispose() }
-    }
-
-    It 'наряды: ночной колпак ночью, гирлянда на Новый год, летучая мышь на Хэллоуин, сердечко 14 февраля' {
-        [ClaudeNotifier.Ui.MascotPlay]::Outfits([datetime]'2026-06-01T12:00') | Should -BeNullOrEmpty
-        [ClaudeNotifier.Ui.MascotPlay]::Outfits([datetime]'2026-06-01T23:30') | Should -Be @('night')
-        [ClaudeNotifier.Ui.MascotPlay]::Outfits([datetime]'2026-12-31T02:00') | Should -Be @('newyear', 'night')
-        [ClaudeNotifier.Ui.MascotPlay]::Outfits([datetime]'2027-01-10T12:00') | Should -Be @('newyear')
-        [ClaudeNotifier.Ui.MascotPlay]::Outfits([datetime]'2026-10-31T12:00') | Should -Be @('halloween')
-        [ClaudeNotifier.Ui.MascotPlay]::Outfits([datetime]'2026-02-14T12:00') | Should -Be @('valentine')
-        # Наряд меняет кадр главного маскота.
-        $a = New-Object System.Drawing.Bitmap 120, 100; $b = New-Object System.Drawing.Bitmap 120, 100
-        try {
-            foreach ($pair in @(@($a, '2026-06-01T12:00'), @($b, '2026-12-31T23:30'))) {
-                [ClaudeNotifier.Ui.MascotPlay]::FixedNow = [datetime]$pair[1]
-                $g = [System.Drawing.Graphics]::FromImage($pair[0]); $g.Clear([System.Drawing.Color]::Black)
-                $m = New-Object ClaudeNotifier.Ui.CatMood; $m.Play = $true
-                [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF(10, 20, 100, 76)), 'penguin', 'waiting', 0, 1, $false, $m)
-                $g.Dispose()
-            }
-            (Compare-NotifierBitmap -A $a -B $b) | Should -BeGreaterThan 0.01
-        }
-        finally { $a.Dispose(); $b.Dispose() }
-    }
 }
 
 Describe 's_018_02 · сводка дня и забытые сеансы' {
@@ -306,22 +175,24 @@ Describe 's_018_02 · проверка работы и выпуски' {
 
     It 'настройки: новые строки и значения по умолчанию' {
         $c = Get-NotifierDefaultConfig
-        $c.notch.sounds | Should -Be $true
-        $c.notch.seasonal | Should -Be $true
+        foreach ($k in @('mascot', 'mascots', 'sounds', 'seasonal', 'byProject', 'color')) { $c.notch.ContainsKey($k) | Should -Be $false -Because "notch.$k — прежние маскоты и игры" }
         $c.notch.digest | Should -Be $true
         $c.notch.digestHour | Should -Be 18
         $c.push.remind | Should -Be 30
         $c.update.channel | Should -Be 'release'
         $script:TrayDataRoot = Join-Path $TestDrive 'rows'
         New-Item -ItemType Directory $script:TrayDataRoot -Force | Out-Null
-        [IO.File]::WriteAllText((Join-Path $script:TrayDataRoot 'config.json'), '{"notch":{"digestHour":21,"sounds":"да"},"update":{"channel":"main"},"push":{"remind":60}}')
+        # Старый config.json с настройками прежних маскотов читается молча: эти ключи просто не нужны.
+        [IO.File]::WriteAllText((Join-Path $script:TrayDataRoot 'config.json'), '{"notch":{"digestHour":21,"sounds":"да","seasonal":false,"byProject":true,"color":"h60","mascot":"fox","mascots":{"mac":"bee"}},"update":{"channel":"main"},"push":{"remind":60}}')
         $c = Get-NotifierConfig -DataRoot $script:TrayDataRoot
         $c.notch.digestHour | Should -Be 21
-        $c.notch.sounds | Should -Be $true   # не true/false — по умолчанию
+        $c.notch.ContainsKey('mascot') | Should -Be $false
+        $log = Join-Path $script:TrayDataRoot 'log.txt'
+        if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Raw) | Should -Not -Match 'notch\.' }
         $c.update.channel | Should -Be 'main'
         $c.push.remind | Should -Be 60
         $keys = @(Get-NotifierNotchSettingsRows | ForEach-Object { $_.Key })
-        foreach ($k in @('notch.sounds', 'notch.seasonal', 'notch.digest', 'push.remind', 'update.channel')) { $keys -contains $k | Should -Be $false -Because $k }   # короткие настройки
+        foreach ($k in @('notch.digest', 'push.remind', 'update.channel')) { $keys -contains $k | Should -Be $false -Because $k }   # короткие настройки
         Get-NotifierSelectLabel 'notch.digest' | Should -Be 'В 21:00'
         Get-NotifierSelectLabel 'update.channel' | Should -Be 'Ветка main'
         Set-NotifierSelectValue -Key 'notch.digest' -Value 'off'
@@ -330,5 +201,3 @@ Describe 's_018_02 · проверка работы и выпуски' {
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).push.remind | Should -Be 120
     }
 }
-
-AfterAll { [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $true; [ClaudeNotifier.Ui.NotchView]::Playful = $false }

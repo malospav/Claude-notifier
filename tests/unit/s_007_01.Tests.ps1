@@ -526,7 +526,7 @@ Describe 's_007_01 · ответы на Mac' {
         (Invoke-NotifierHttpRequest -Request (New-Req POST '/api/mac/replywait' '{"session_id":"pc1"}' $mb) -Ctx $ctx).Status | Should -Be 403
         # Быстрый ответ: ожидание → ответ с телефона → хук Mac получает текст
         $w = Invoke-NotifierHttpRequest -Request (New-Req POST '/api/mac/replywait' '{"session_id":"m1"}' $mb) -Ctx $ctx
-        ($w.Body | ConvertFrom-Json).minutes | Should -Be 240
+        ($w.Body | ConvertFrom-Json).minutes | Should -Be 720
         (Invoke-NotifierHttpRequest -Request (New-Req GET '/api/mac/reply' '' $mb @{ session = 'm1' }) -Ctx $ctx).Status | Should -Be 204
         (Invoke-NotifierHttpRequest -Request (New-Req POST '/api/reply' '{"session":"m1","text":"Да, продолжай"}' $ph) -Ctx $ctx).Status | Should -Be 200
         $t = Invoke-NotifierHttpRequest -Request (New-Req GET '/api/mac/reply' '' $mb @{ session = 'm1' }) -Ctx $ctx
@@ -614,7 +614,7 @@ console.log(JSON.stringify(out));
         $r.perm.timeout | Should -Be 610
         $null -eq $r.perm.async | Should -Be $true
         $r.rewake.asyncRewake | Should -Be $true
-        $r.rewake.timeout | Should -Be 14700
+        $r.rewake.timeout | Should -Be 86700
         $r.cmd | Should -Be "'/Users/a b/.claude-notifier/hook.sh' prompt"
         $r.async | Should -Be $true
         $r.matcher | Should -Be 'permission_prompt|elicitation_dialog|agent_needs_input'

@@ -3,8 +3,6 @@
     . (Join-Path $repoRoot 'src\ClaudeNotifier.Tray.ps1')
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [void](Import-NotifierUi)
-    # Прежние маскоты и игры выключены (маскот один — Claude, только статус), но код остался: проверяем его включённым.
-    [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $false; [ClaudeNotifier.Ui.NotchView]::Playful = $true
     [ClaudeNotifier.Ui.Motion]::Force($true)
     $script:TrayNoOutput = $true
     $script:BridgeSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'src\hook-bridge.ps1'))
@@ -78,60 +76,29 @@ Describe 's_019_01 · разрешение по шаблону' {
     }
 }
 
-Describe 's_019_01 · маскот растёт, сценки, свой у проекта' {
-    It 'уровни: 5 задач — 2-й, 15 — 3-й; что открывается' {
+Describe 's_019_01 · маскот растёт (уровень — в отчёте недели)' {
+    It 'уровни: 5 задач — 2-й, 15 — 3-й' {
         (Get-NotifierLevelOf -Xp 0).Level | Should -Be 1
         (Get-NotifierLevelOf -Xp 4).Level | Should -Be 1
         (Get-NotifierLevelOf -Xp 5).Level | Should -Be 2
         (Get-NotifierLevelOf -Xp 15).Level | Should -Be 3
         (Get-NotifierLevelOf -Xp 15).Next | Should -Be 30
-        [ClaudeNotifier.Ui.MascotStyle]::LevelUnlock(6) | Should -Be 'корона'
-        [ClaudeNotifier.Ui.MascotStyle]::LevelFriend(4) | Should -Be 60
     }
 
-    It '«Готово» — опыт и уровень; пятая ошибка подряд — счёт серии' {
+    It '«Готово» — опыт и уровень; напоминание — не считается; пятая ошибка подряд — счёт серии' {
         $root = New-Root 'xp'
         Mock Test-NotifierNotchActive { $true }
         Mock Get-NotifierHistory { @() }
         Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'done'; session_id = 'a'; taskSeconds = 4000 }) -DataRoot $root
         (Get-NotifierMascotProgress -DataRoot $root) | Should -Be 1
+        Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'done'; session_id = 'a'; reminder = $true }) -DataRoot $root
+        (Get-NotifierMascotProgress -DataRoot $root) | Should -Be 1
         foreach ($i in 1..4) { Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'done'; session_id = 'a' }) -DataRoot $root }
         (Get-NotifierMascotProgress -DataRoot $root) | Should -Be 5
-        [ClaudeNotifier.Ui.NotchView]::MascotLevel | Should -Be 2
+        (Get-NotifierLevelOf -Xp (Get-NotifierMascotProgress -DataRoot $root)).Level | Should -Be 2
         $script:ErrorStreak = 0
         foreach ($i in 1..5) { Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'error'; session_id = 'a' }) -DataRoot $root }
         $script:ErrorStreak | Should -Be 5
-    }
-
-    It 'свой маскот у проекта: всегда один и тот же, у устройства — свой' {
-        [ClaudeNotifier.Ui.Mascot]::Kind = 'flatsphynx'
-        [ClaudeNotifier.Ui.Mascot]::ByProject = $true
-        try {
-            $a = [ClaudeNotifier.Ui.Mascot]::ForItem('', 'shop')
-            [ClaudeNotifier.Ui.Mascot]::ForItem('', 'shop') | Should -Be $a
-            [ClaudeNotifier.Ui.Mascot]::Kinds -contains $a | Should -Be $true
-            [ClaudeNotifier.Ui.Mascot]::SetDevice('mac', 'fox')
-            [ClaudeNotifier.Ui.Mascot]::ForItem('mac', 'shop') | Should -Be 'fox'
-            [ClaudeNotifier.Ui.Mascot]::ByProject = $false
-            [ClaudeNotifier.Ui.Mascot]::ForItem('', 'shop') | Should -Be 'flatsphynx'
-        }
-        finally { [ClaudeNotifier.Ui.Mascot]::ByProject = $false; [ClaudeNotifier.Ui.Mascot]::ClearDevices() }
-    }
-
-    It 'сценки рисуются: салют, чай, игра с мячиком, звёзды уровня' {
-        $bmp = New-Object System.Drawing.Bitmap 200, 200
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        try {
-            foreach ($r in @('fireworks', 'tea')) {
-                foreach ($age in @(0.1, 0.8, 1.6, 2.4)) {
-                    $m = New-Object ClaudeNotifier.Ui.CatMood; $m.Play = $true; $m.React = $r; $m.ReactAge = $age; $m.Level = 10
-                    [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF 40, 40, 120, 120), 'flatsphynx', 'waiting', 1.0, 1, $true, $m)
-                }
-            }
-            $m = New-Object ClaudeNotifier.Ui.CatMood; $m.Play = $true; $m.IdlePlay = 2.0
-            [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF 40, 40, 120, 120), 'fox', 'waiting', 1.0, 1, $true, $m)
-        }
-        finally { $g.Dispose(); $bmp.Dispose() }
     }
 }
 
@@ -248,7 +215,9 @@ Describe 's_019_01 · изменения сеанса, таймлайн, отч�
         $tl = Get-NotifierTimeline -Now $now
         @($tl.Lanes).Count | Should -Be 1
         $tl.Lanes[0].Project | Should -Be 'shop'
-        [Math]::Round($tl.Worked / 60) | Should -BeIn @(29, 30)
+        # Сразу после полуночи начало сдвинуто на 00:01 и «done» ещё впереди — засчитано до сейчас, не 30 мин.
+        $expect = [Math]::Min(30, ($now.ToUniversalTime() - $base).TotalMinutes)
+        ([Math]::Abs($tl.Worked / 60 - $expect) -le 1) | Should -Be $true
         $row = New-NotifierTimelineRow -Now $now
         $row.Kind | Should -Be 'timeline'
         $row.Labels | Should -Be @('shop')
@@ -281,40 +250,7 @@ Describe 's_019_01 · изменения сеанса, таймлайн, отч�
     }
 }
 
-Describe 's_019_01 · маскот реагирует на вас' {
-    It 'двойной щелчок — сальто; решение — кивок; тряска курсором — голова кружится; встреча; всё рисуется' {
-        $f = New-Object ClaudeNotifier.Ui.NotchForm
-        try {
-            $v = $f.View
-            $it = New-Object ClaudeNotifier.Ui.NotchItem; $it.Id = 'a'; $it.Title = 'shop'; $it.State = 'waiting'
-            $it.Actions = [string[]]@('allow|Разрешить|primary')
-            $v.SetItems([ClaudeNotifier.Ui.NotchItem[]]@($it))
-            $flags = [Reflection.BindingFlags]'NonPublic,Instance'
-            $trick = [ClaudeNotifier.Ui.NotchView].GetProperty('TrickAngle', $flags)
-            $v.ClickArea('mascot', [System.Drawing.Point]::Empty)
-            $v.ClickArea('mascot', [System.Drawing.Point]::Empty)
-            Start-Sleep -Milliseconds 150
-            ($trick.GetValue($v) -gt 0) | Should -Be $true            # второй щелчок подряд — сальто
-            $v.ClickArea('act:allow', [System.Drawing.Point]::Empty)
-            $ok = [ClaudeNotifier.Ui.NotchView].GetField('okAt', $flags).GetValue($v)
-            (([DateTime]::UtcNow - $ok).TotalSeconds -lt 1) | Should -Be $true
-            # Трясут курсором туда-сюда над маскотом — голова кружится.
-            $shake = [ClaudeNotifier.Ui.NotchView].GetMethod('TrackShake', $flags)
-            $v.Dizzy | Should -Be $false
-            foreach ($i in 0..11) { [void]$shake.Invoke($v, @([System.Drawing.Point]::new($(if ($i % 2) { 300 } else { 180 }), 20))) }
-            $v.Dizzy | Should -Be $true
-            $v.Greet(); $v.Greeting | Should -Be $true
-            foreach ($exp in @($false, $true)) {
-                $f.SetExpanded($exp, 'home', $false)
-                $sz = $f.SizeFor(); $f.ClientSize = $sz
-                $bmp = New-Object System.Drawing.Bitmap $sz.Width, $sz.Height
-                $v.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle(0, 0, $sz.Width, $sz.Height)))
-                $bmp.Dispose()
-            }
-        }
-        finally { $f.Dispose() }
-    }
-
+Describe 's_019_01 · клавиатура в шторке' {
     It 'клавиатура: Tab переходит по кнопкам, Enter нажимает; рамка фокуса рисуется' {
         $f = New-Object ClaudeNotifier.Ui.NotchForm
         try {
@@ -340,24 +276,10 @@ Describe 's_019_01 · маскот реагирует на вас' {
         }
         finally { $f.Dispose() }
     }
-
-    It 'меньше движения — без трюков и тряски' {
-        [ClaudeNotifier.Ui.Motion]::Force($false)
-        $f = New-Object ClaudeNotifier.Ui.NotchForm
-        try {
-            $v = $f.View
-            $flags = [Reflection.BindingFlags]'NonPublic,Instance'
-            $shake = [ClaudeNotifier.Ui.NotchView].GetMethod('TrackShake', $flags)
-            foreach ($i in 0..11) { [void]$shake.Invoke($v, @([System.Drawing.Point]::new($(if ($i % 2) { 300 } else { 180 }), 20))) }
-            $v.Dizzy | Should -Be $false
-            $v.Greet(); $v.Greeting | Should -Be $false
-        }
-        finally { $f.Dispose(); [ClaudeNotifier.Ui.Motion]::Force($true) }
-    }
 }
 
 Describe 's_019_01 · шторка: новые строки и страницы рисуются' {
-    It 'таймлайн, отчёт, очередь и изменения на карточке, игра с мячиком' {
+    It 'таймлайн, отчёт, очередь и изменения на карточке' {
         $f = New-Object ClaudeNotifier.Ui.NotchForm
         try {
             $v = $f.View
@@ -369,7 +291,6 @@ Describe 's_019_01 · шторка: новые строки и страницы 
             $v.SetRows('stats', [ClaudeNotifier.Ui.NotchRow[]]@($tl))
             $info = New-Object ClaudeNotifier.Ui.NotchRow; $info.Kind = 'info'; $info.Title = 'Задач готово'; $info.Value = '12'
             $v.SetRows('report', [ClaudeNotifier.Ui.NotchRow[]]@($info))
-            [ClaudeNotifier.Ui.NotchView]::IdleAfterSeconds = 0
             foreach ($page in @('home', 'stats', 'report')) {
                 $f.SetExpanded($true, $page, $false); $v.Page = $page
                 $sz = $f.SizeFor(); $f.ClientSize = $sz
@@ -379,8 +300,6 @@ Describe 's_019_01 · шторка: новые строки и страницы 
                 if ($page -eq 'home') { ($v.HitIds() -contains 'page:changes') | Should -Be $true; ($v.HitIds() -contains 'page:queue') | Should -Be $true }
             }
         }
-        finally { [ClaudeNotifier.Ui.NotchView]::IdleAfterSeconds = 90; $f.Dispose() }
+        finally { $f.Dispose() }
     }
 }
-
-AfterAll { [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $true; [ClaudeNotifier.Ui.NotchView]::Playful = $false }

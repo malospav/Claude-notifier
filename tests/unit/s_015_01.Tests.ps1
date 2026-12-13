@@ -369,13 +369,11 @@ Describe 's_015_01 · шторка вверху экрана' {
         [IO.File]::WriteAllText((Join-Path $TestDrive 'foreign.json'), '{"a":1}', [Text.Encoding]::UTF8)
         Import-NotifierSettings -Path (Join-Path $TestDrive 'foreign.json') -DataRoot $other | Should -Match 'Это не файл настроек'
         Import-NotifierSettings -Path $file -DataRoot $other | Out-Null
-        # Маскот устройства: «Как у этого ПК» снимает свой
-        Set-NotifierSelectValue -Key 'mascot:dev-x' -Value 'flame'
-        (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascots.ContainsKey('dev-x') | Should -Be $true
-        Get-NotifierSelectLabel -Key 'mascot:dev-x' | Should -Be 'Огонёк'
-        Set-NotifierSelectValue -Key 'mascot:dev-x' -Value ''
-        (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascots.ContainsKey('dev-x') | Should -Be $false
-        Get-NotifierSelectLabel -Key 'mascot:dev-x' | Should -Be 'Как у ПК'
+        # Маскот один — Claude: выбора маскота (этого ПК и устройств) нет.
+        @(Get-NotifierSelectOptions -Key 'mascot:').Count | Should -Be 0
+        @(Get-NotifierSelectOptions -Key 'mascot:dev-x').Count | Should -Be 0
+        @(Get-NotifierSelectOptions -Key 'notch.color').Count | Should -Be 0
+        @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq 'mascot:' }).Count | Should -Be 0
         # Монитор: «Автоматически» возвращает выбор по умолчанию
         Mock Set-NotifierNotchPlacement { }
         Set-NotifierSelectValue -Key 'notch.screen' -Value ([string]([System.Windows.Forms.Screen]::AllScreens[0].DeviceName))
@@ -383,32 +381,6 @@ Describe 's_015_01 · шторка вверху экрана' {
         Set-NotifierSelectValue -Key 'notch.screen' -Value ''
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.screen | Should -Be ''
         Get-NotifierSelectLabel -Key 'notch.screen' | Should -Be 'Авто'
-        # Маскот этого ПК — селект: щелчок открывает список под кнопкой, выбор применяется сразу.
-        (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascot | Should -Be 'flatsphynx'
-        @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq 'mascot:' }).Count | Should -Be 0   # маскот один — Claude
-        Mock Show-NotifierSelect { }
-        Invoke-NotifierNotchSetting -Key 'mascot:' -Location (New-Object System.Drawing.Point 10, 20) -Width 160
-        Assert-MockCalled Show-NotifierSelect -Times 1 -Exactly -ParameterFilter { $Key -eq 'mascot:' -and $Width -eq 160 -and $Location.Y -eq 20 }
-        (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascot | Should -Be 'flatsphynx'   # щелчок сам ничего не меняет
-        $opts = @(Get-NotifierSelectOptions -Key 'mascot:')
-        ($opts | ForEach-Object { $_.Label }) -join ',' | Should -Be 'Сфинкс,Огонёк,Котик в коробке,Пингвин,Белый котик,Привидение,Моти,Динозаврик,Лягушка с чашкой,Жнец,Онигири,Котик в чашке,Лисёнок,Шмалючька,Пчёлка'
-        @($opts | Where-Object { $_.Current })[0].Value | Should -Be 'flatsphynx'
-        Set-NotifierSelectValue -Key 'mascot:' -Value 'flame'
-        (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascot | Should -Be 'flame'
-        [ClaudeNotifier.Ui.Mascot]::Kind | Should -Be 'flame'
-        @(Get-NotifierSelectOptions -Key 'mascot:' | Where-Object { $_.Current })[0].Value | Should -Be 'flame'
-        Set-NotifierSelectValue -Key 'mascot:' -Value 'bogus'   # неизвестное значение не записывается
-        (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascot | Should -Be 'flame'
-        Set-NotifierSelectValue -Key 'mascot:' -Value 'flatsphynx'
-        [ClaudeNotifier.Ui.Mascot]::Kind | Should -Be 'flatsphynx'
-        # Свой маскот у устройства: только у него, этот ПК — прежний.
-        Set-NotifierSelectValue -Key 'mascot:dev-mac' -Value 'flame'
-        (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascots['dev-mac'] | Should -Be 'flame'
-        [ClaudeNotifier.Ui.Mascot]::For('dev-mac') | Should -Be 'flame'
-        [ClaudeNotifier.Ui.Mascot]::For('') | Should -Be 'flatsphynx'
-        [ClaudeNotifier.Ui.Mascot]::For('other') | Should -Be 'flatsphynx'
-        Set-NotifierSelectValue -Key 'mascot:dev-mac' -Value 'flatsphynx'
-        [ClaudeNotifier.Ui.Mascot]::For('dev-mac') | Should -Be 'flatsphynx'
         # Разделы настроек — заголовки строк; на странице — боковое меню, раздел по щелчку.
         $titles = @(Get-NotifierNotchSettingsRows | Where-Object { $_.Kind -eq 'header' } | ForEach-Object { $_.Title })
         ($titles -join ',') | Should -Be 'Уведомления,Телефон,Ответы,Шторка,Система'
@@ -421,7 +393,7 @@ Describe 's_015_01 · шторка вверху экрана' {
         Set-NotifierSelectValue -Key 'notch.position' -Value 'right'
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.position | Should -Be 'right'
         # Строки «Монитор» и «Положение» — селекты (kind choice): в шторке рисуются кнопкой со стрелкой вниз
-        @(Get-NotifierNotchSettingsRows | Where-Object { @('notch.screen', 'notch.position', 'mascot:') -contains $_.Key } | Where-Object { $_.Kind -ne 'choice' }).Count | Should -Be 0
+        @(Get-NotifierNotchSettingsRows | Where-Object { @('notch.screen', 'notch.position') -contains $_.Key } | Where-Object { $_.Kind -ne 'choice' }).Count | Should -Be 0
     }
 
     It 'страницы «Устройства» и «Статистика»: строки из данных трея' {
@@ -539,7 +511,7 @@ Describe 's_015_01 · шторка вверху экрана' {
         try {
             foreach ($cfg in @(@(-1, $false, 0, $false), @(0.2, $false, 3, $false), @(-1, $true, 5, $false), @(-1, $false, 0, $true))) {
                 $md = New-Object ClaudeNotifier.Ui.CatMood; $md.AhaAge = $cfg[0]; $md.Deep = $cfg[1]; $md.Agents = $cfg[2]; $md.HasLook = $cfg[3]; $md.LookX = 0.7; $md.LookY = -0.4
-                foreach ($st in @('working', 'stalled')) { [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF(10, 10, 120, 90)), 'flatsphynx', $st, 3.3, 1, $true, $md) }
+                foreach ($st in @('working', 'stalled')) { [ClaudeNotifier.Ui.Mascot]::Paint($g, (New-Object System.Drawing.RectangleF(10, 10, 120, 90)), $st, 3.3, 1, $true, $md) }
             }
         }
         finally { $g.Dispose(); $bmp.Dispose() }
@@ -586,31 +558,29 @@ Describe 's_015_01 · шторка вверху экрана' {
         [ClaudeNotifier.Ui.NotchView]::Paused | Should -Be $false
     }
 
-    It 'персонажи рисуются во всех статусах' {
-        $bmp = New-Object System.Drawing.Bitmap 120, 90
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        try { foreach ($st in @('working', 'waiting', 'permission', 'error', 'none')) { [ClaudeNotifier.Ui.Face]::Paint($g, (New-Object System.Drawing.RectangleF(10, 10, 100, 70)), $st, 1.5, 1, $true) } }
-        finally { $g.Dispose(); $bmp.Dispose() }
-        [ClaudeNotifier.Ui.Face]::BodyColor('working').ToArgb() | Should -Be ([ClaudeNotifier.Ui.Theme]::Hex(0xD97757).ToArgb())
-    }
-
-    It 'огонёк: рисуется во всех статусах и настроениях, крупным и мелким; середина — тёплая' {
+    It 'маскот Claude рисуется во всех статусах и размерах, у сеансов — свои цвета' {
         $bmp = New-Object System.Drawing.Bitmap 160, 130
         $g = [System.Drawing.Graphics]::FromImage($bmp)
         try {
-            foreach ($st in @('working', 'waiting', 'permission', 'error', 'stalled', 'none', '')) {
-                $m = New-Object ClaudeNotifier.Ui.CatMood; $m.Agents = 2; $m.AhaAge = 0.3; $m.HasLook = $true; $m.LookX = -0.5; $m.LookW = 0.7
-                { [ClaudeNotifier.Ui.Flame]::Paint($g, (New-Object System.Drawing.RectangleF(10, 10, 140, 108)), $st, 2.1, 5, $true, $m) } | Should -Not -Throw
-                { [ClaudeNotifier.Ui.Flame]::Paint($g, (New-Object System.Drawing.RectangleF(5, 5, 26, 20)), $st, 2.1, 5, $false, $null) } | Should -Not -Throw
+            $mood = New-Object ClaudeNotifier.Ui.CatMood
+            $mood.Agents = 2; $mood.HasLook = $true; $mood.LookX = 0.5; $mood.Wave = 0.7; $mood.SquashY = 0.9; $mood.Lean = 5
+            foreach ($st in @('working', 'permission', 'waiting', 'error', 'stalled', 'none', '')) {
+                foreach ($size in @(1, 14, 40, 120)) {
+                    $g.Clear([System.Drawing.Color]::Black)
+                    { [ClaudeNotifier.Ui.Mascot]::Paint($g, (New-Object System.Drawing.RectangleF(10, 5, $size, $size)), $st, 1.3, 2, $true, $mood) } | Should -Not -Throw
+                    { [ClaudeNotifier.Ui.Mascot]::Paint($g, (New-Object System.Drawing.RectangleF(10, 5, $size, $size)), $st, 1.3, 2, $false, $null) } | Should -Not -Throw
+                }
             }
+            # Маскот действительно нарисован: в середине кадра не чёрный фон, а цвет сеанса.
             $g.Clear([System.Drawing.Color]::Black)
-            [ClaudeNotifier.Ui.Flame]::Paint($g, (New-Object System.Drawing.RectangleF(10, 10, 140, 108)), 'waiting', 0, 1, $false, $null)
-            $c = $bmp.GetPixel(80, 100)   # серединка пламени (под ротиком)
-            ($c.R -gt 200 -and $c.G -gt 140 -and $c.B -lt 160) | Should -Be $true
+            [ClaudeNotifier.Ui.Mascot]::Paint($g, (New-Object System.Drawing.RectangleF(20, 10, 120, 110)), 'waiting', 0, 0, $false, $null)
+            $hit = 0
+            for ($x = 30; $x -le 130; $x += 5) { for ($y = 30; $y -le 110; $y += 5) { $p = $bmp.GetPixel($x, $y); if ($p.R + $p.G + $p.B -gt 120) { $hit++ } } }
+            ($hit -gt 10) | Should -Be $true
         }
         finally { $g.Dispose(); $bmp.Dispose() }
-        # Выбор маскота: неизвестное значение — плоский сфинкс.
-        [ClaudeNotifier.Ui.Mascot]::Kind = 'whatever'; [ClaudeNotifier.Ui.Mascot]::Kind | Should -Be 'flatsphynx'
+        [ClaudeNotifier.Ui.ClaudeMascot]::ColorFor(0).ToArgb() | Should -Be ([System.Drawing.Color]::FromArgb(0xD9, 0x77, 0x57).ToArgb())
+        [ClaudeNotifier.Ui.ClaudeMascot]::ColorFor(1).ToArgb() | Should -Not -Be ([ClaudeNotifier.Ui.ClaudeMascot]::ColorFor(0).ToArgb())
     }
 
     It 'окна и диалоги открываются на мониторе приложения (шторки) или над своим окном-владельцем' {
@@ -741,54 +711,33 @@ Describe 's_015_01 · шторка вверху экрана' {
         ($iq.WaitSince -gt 0) | Should -Be $true
         ([Math]::Abs(([DateTime]::UtcNow.Ticks - $iq.WaitSince) / 1e7) -lt 60) | Should -Be $true
         $idd.WaitSince | Should -Be 0
+        # Вы открыли чат (окно сеанса на переднем плане) — шторка больше не зовёт; новый вопрос — снова зовёт
+        $q.window = [pscustomobject]@{ hwnd = [int64]777; pid = 1 }
+        $app = New-S 'app' 'waiting'; $app.origin = 'desktop'; $app.preview = 'Две цифры?'
+        $mac = New-S 'mac' 'waiting'; $mac.origin = 'desktop'; $mac.device = 'mac1'; $mac.preview = 'Продолжить?'
+        Update-NotifierNotchSeen -Sessions @($q, $app, $mac) -ForegroundHwnd 555 -ForegroundProcess 'windowsterminal'
+        (Test-NotifierNotchSeen -Session $q) | Should -Be $false
+        (Test-NotifierNotchSeen -Session $app) | Should -Be $false
+        Update-NotifierNotchSeen -Sessions @($q, $app, $mac) -ForegroundHwnd 777 -ForegroundProcess 'windowsterminal'
+        (Test-NotifierNotchSeen -Session $q) | Should -Be $true
+        (Test-NotifierNotchSeen -Session $app) | Should -Be $false
+        Update-NotifierNotchSeen -Sessions @($q, $app, $mac) -ForegroundHwnd 888 -ForegroundProcess 'claude'
+        (Test-NotifierNotchSeen -Session $app) | Should -Be $true      # приложение Claude открыто — его чаты видны
+        (Test-NotifierNotchSeen -Session $mac) | Should -Be $false     # чат на другом устройстве отсюда не увидеть
+        $items = Get-NotifierNotchItems -Sessions @($q, $app, $mac)
+        $iq = @($items | Where-Object { $_.Id -eq 'q' })[0]
+        $iq.WaitSince | Should -Be 0
+        $iq.Ask | Should -Be ''
+        (@($items | Where-Object { $_.Id -eq 'mac' })[0].WaitSince -gt 0) | Should -Be $true
+        $q.preview = 'А теперь ещё вопрос?'
+        (Test-NotifierNotchSeen -Session $q) | Should -Be $false
+        ((@(Get-NotifierNotchItems -Sessions @($q)) | Where-Object { $_.Id -eq 'q' })[0].WaitSince -gt 0) | Should -Be $true
+        # Сеанс закрыт — отметка забыта
+        Update-NotifierNotchSeen -Sessions @($mac) -ForegroundHwnd 888 -ForegroundProcess 'claude'
+        $script:NotchSeen.ContainsKey('app') | Should -Be $false
         # Настройка «Привлекать внимание»: по умолчанию включена, переключается
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.attention | Should -Be $true
         Invoke-NotifierNotchSetting -Key 'notch.attention' | Out-Null
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.attention | Should -Be $false
-    }
-
-    It 'плоские маскоты: список совпадает с настройками и config.json, каждый рисуется во всех состояниях' {
-        $kinds = @([ClaudeNotifier.Ui.Mascot]::Kinds)
-        ($kinds -join ',') | Should -Be ($script:NotchMascots -join ',')
-        $root = Join-Path $TestDrive 'mascots'
-        New-Item -ItemType Directory $root -Force | Out-Null
-        $bmp = New-Object System.Drawing.Bitmap 160, 130
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        try {
-            foreach ($k in $kinds) {
-                # config.json принимает маскота и для этого ПК, и для устройства
-                [IO.File]::WriteAllText((Join-Path $root 'config.json'), "{`"notch`":{`"mascot`":`"$k`",`"mascots`":{`"d1`":`"$k`"}}}", [Text.Encoding]::UTF8)
-                $cfg = Get-NotifierConfig -DataRoot $root
-                $cfg.notch.mascot | Should -Be $k
-                $cfg.notch.mascots['d1'] | Should -Be $k
-                Format-NotifierMascot $k | Should -Not -BeNullOrEmpty
-                [ClaudeNotifier.Ui.Mascot]::SetDevice('d1', $k)
-                [ClaudeNotifier.Ui.Mascot]::For('d1') | Should -Be $k
-                # Картинка для списка выбора: нужного размера и не пустая
-                $pv = [ClaudeNotifier.Ui.Mascot]::Preview($k, 30)
-                try {
-                    $pv.Width | Should -Be 30
-                    $opaque = 0
-                    for ($x = 0; $x -lt 30; $x += 3) { for ($y = 0; $y -lt 30; $y += 3) { if ($pv.GetPixel($x, $y).A -gt 200) { $opaque++ } } }
-                    ($opaque -gt 10) | Should -Be $true
-                }
-                finally { $pv.Dispose() }
-                $mood = New-Object ClaudeNotifier.Ui.CatMood
-                $mood.Agents = 2; $mood.HasLook = $true; $mood.LookX = 0.5
-                foreach ($st in @('working', 'permission', 'waiting', 'error', 'stalled', 'none', '')) {
-                    foreach ($size in @(1, 14, 40, 120)) {
-                        $g.Clear([System.Drawing.Color]::Black)
-                        [ClaudeNotifier.Ui.Mascot]::Paint($g, (New-Object System.Drawing.RectangleF(10, 5, $size, $size)), $st, 1.3, 2, $true, $mood, 'd1')
-                    }
-                }
-                # Маскот действительно нарисован: в середине кадра не чёрный фон
-                $g.Clear([System.Drawing.Color]::Black)
-                [ClaudeNotifier.Ui.Mascot]::Paint($g, (New-Object System.Drawing.RectangleF(20, 10, 120, 110)), 'waiting', 0, 1, $false, $null, 'd1')
-                $hit = 0
-                for ($x = 50; $x -le 110; $x += 6) { for ($y = 50; $y -le 110; $y += 6) { $p = $bmp.GetPixel($x, $y); if ($p.R + $p.G + $p.B -gt 120) { $hit++ } } }
-                ($hit -gt 10) | Should -Be $true
-            }
-        }
-        finally { $g.Dispose(); $bmp.Dispose(); [ClaudeNotifier.Ui.Mascot]::ClearDevices() }
     }
 }

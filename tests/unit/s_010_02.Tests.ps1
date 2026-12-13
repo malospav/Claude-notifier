@@ -79,6 +79,8 @@ Describe 's_010_02 · подробности сеанса в хуке' {
             $script:Net = @{ Network = @{ devices = $devs } }
             $s = [pscustomobject]@{ session_id = 'a'; device = 'dm'; state = 'working'; updated = '2026-11-18T10:20:00.000Z' }
             (Get-NotifierDeviceSilentSince -Session $s -Now $now).ToString('HH:mm') | Should -Be '10:30'
+            $s.state = 'permission'   # запрос на уснувшем Mac — тоже «нет связи», а не «нужно разрешение»
+            (Get-NotifierDeviceSilentSince -Session $s -Now $now).ToString('HH:mm') | Should -Be '10:30'
             $s.state = 'waiting'
             Get-NotifierDeviceSilentSince -Session $s -Now $now | Should -Be $null
             $s.state = 'working'; $devs[0].last_seen = '2026-11-18T11:30:00.000Z'
@@ -223,7 +225,14 @@ Describe 's_010_02 · кнопки карточки: остальные ветк
         [void](Update-NotifierPending)
         $card = ConvertTo-NotifierSessionCard -Session (@(Get-NotifierSessions -DataRoot $script:TrayDataRoot)[0])
         ($card.Actions -join ';') | Should -Be 'focus|Открыть Claude|primary'
+        # Сеанс из приложения без сохранённого окна: приложение Claude не открыто — честно «не определено»;
+        # открыто — его окно выходит на передний план (настоящие окна в тесте не трогаем).
+        Mock Get-NotifierClaudeAppWindow { [int64]0 }
         Invoke-NotifierCardAction -Item $card -ActionId focus | Should -Be 'Окно этого сеанса не определено'
+        Mock Get-NotifierClaudeAppWindow { [int64]4242 }
+        Mock Set-SessionWindowFocus { 'focused' }
+        Invoke-NotifierCardAction -Item $card -ActionId focus | Should -Not -Be 'Окно этого сеанса не определено'
+        Assert-MockCalled Set-SessionWindowFocus -Scope It -Times 1 -Exactly -ParameterFilter { $Hwnd -eq 4242 }
     }
 
     It 'свой ответ и быстрый ответ своим текстом — через диалог' {

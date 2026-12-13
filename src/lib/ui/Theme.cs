@@ -215,6 +215,19 @@ namespace ClaudeNotifier.Ui {
             return name;
         }
 
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        // Окно на переднем плане и имя его программы (без .exe, строчными): «claude» — приложение Claude.
+        public static long ForegroundWindow(out string process) {
+            process = "";
+            try {
+                IntPtr w = GetForegroundWindow();
+                if (w == IntPtr.Zero) return 0;
+                uint pid; GetWindowThreadProcessId(w, out pid);
+                if (pid != 0 && pid != ownPid) process = ProcessName(pid);
+                return w.ToInt64();
+            } catch { return 0; }
+        }
+
         // Окно, над которым шторка не поднимается: только программа для скриншотов или записи экрана.
         // Полноэкранные окна (игры, видео, презентации) шторка по-прежнему перекрывает.
         public static bool YieldsTo(IntPtr w, uint pid, Rectangle wr) {

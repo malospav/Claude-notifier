@@ -42,6 +42,7 @@ Describe 's_013_01 · завис или упал, «Готово» после д
         $dir = Join-Path $pd 'C--dev-shop'
         New-Item -ItemType Directory $dir -Force | Out-Null
         $t = [DateTime]::UtcNow.AddMinutes(-10)
+        if ($t.ToLocalTime().Date -ne [DateTime]::Today) { $t = [DateTime]::Today.ToUniversalTime().AddSeconds(5) }   # сразу после полуночи — всё равно «сегодня»
         $u1 = '"usage":{"input_tokens":1000000,"cache_creation_input_tokens":1000000,"cache_read_input_tokens":0,"output_tokens":10,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000000}}'
         $u2 = '"usage":{"input_tokens":1000000,"cache_creation_input_tokens":1000000,"cache_read_input_tokens":0,"output_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000000}}'
         Write-Lines (Join-Path $dir 'a.jsonl') @(

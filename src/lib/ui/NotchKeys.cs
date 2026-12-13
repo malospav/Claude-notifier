@@ -103,9 +103,9 @@ namespace ClaudeNotifier.Ui {
         // Символ: в поле ответа, в поиск (на главной начать печатать — уже поиск).
         public bool HandleChar(char c) {
             if (!Expanded || char.IsControl(c)) return false;
-            if (replyOn) { if (reply.Length < 2000) reply += c; UserKey(); Invalidate(); return true; }   // маскот кивает на каждую клавишу
+            if (replyOn) { if (reply.Length < 2000) reply += c; Invalidate(); return true; }
             // Главная и страница ответа: начали печатать — это ответ выбранному сеансу (поиск — Ctrl+F).
-            if ((Page == "answer" || (Page == "home" && !searchOn)) && CanTextReply(Selected)) { replyOn = true; reply += c; UserKey(); Invalidate(); return true; }
+            if ((Page == "answer" || (Page == "home" && !searchOn)) && CanTextReply(Selected)) { replyOn = true; reply += c; Invalidate(); return true; }
             if (Page == "home") { searchOn = true; if (search.Length < 60) search += c; Invalidate(); return true; }
             return false;
         }
@@ -165,7 +165,6 @@ namespace ClaudeNotifier.Ui {
             EventHandler<NotchEventArgs> h = Command;
             if (h != null) h(this, new NotchEventArgs("text", it.Id, text, Point.Empty));
             reply = ""; replyOn = false; replySentAt = DateTime.UtcNow; drafts.Remove(it.Id);
-            Approve();   // отправили — маскот кивает
             WakeUi(); Invalidate();
         }
 

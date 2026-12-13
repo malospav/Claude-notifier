@@ -14,7 +14,7 @@ $script:HookSpecs = @(
     @{ Event = 'SessionEnd'; Matcher = $null; Kind = 'sessionend'; Via = 'curl' },
     # Ответы из приложения (ADR-008): синхронный PermissionRequest ждёт решения; Stop с asyncRewake — быстрого ответа.
     @{ Event = 'PermissionRequest'; Matcher = $null; Kind = 'permreq'; Mode = 'sync'; Timeout = 3700; Fast = $true },
-    @{ Event = 'Stop'; Matcher = $null; Kind = 'replywait'; Mode = 'rewake'; Timeout = 14700 }
+    @{ Event = 'Stop'; Matcher = $null; Kind = 'replywait'; Mode = 'rewake'; Timeout = 86700 }   # сутки + 5 мин: ответ из шторки — до quickReplies.minutes (≤ 1440)
 )
 $script:Marker = 'claude-notifier\app\hook-bridge.ps1'
 $script:CurlMarker = '/claude-notifier/hook/'

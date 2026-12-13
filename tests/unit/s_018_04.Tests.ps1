@@ -222,23 +222,30 @@ Describe 's_018_04 · уведомления в шторке' {
     }
 }
 
-Describe 's_018_04 · экспорт настроек с дружбой и порядком' {
-    It 'дружба с маскотом и порядок плашек переносятся на другой ПК' {
+Describe 's_018_04 · экспорт настроек с порядком плашек' {
+    It 'порядок плашек переносится на другой ПК; дружба с прежним маскотом — нет' {
         $a = New-Root 'exp-a'; $b = New-Root 'exp-b'
         '{ "previewLength": 300 }' | Set-Content (Join-Path $a 'config.json') -Encoding UTF8
         '{"affection":42.5,"lastPet":123}' | Set-Content (Join-Path $a 'friendship.json') -Encoding UTF8
         '["s2","s1"]' | Set-Content (Join-Path $a 'notch-order.json') -Encoding UTF8
         $file = Join-Path $TestDrive 'export.json'
         Export-NotifierSettings -Path $file -DataRoot $a
+        (Get-Content $file -Raw) | Should -Not -Match 'affection'
         Import-NotifierSettings -Path $file -DataRoot $b | Should -Be ''
-        $fr = Get-Content (Join-Path $b 'friendship.json') -Raw | ConvertFrom-Json
-        $fr.affection | Should -Be 42.5
-        $fr.lastPet | Should -Be 123
+        Test-Path (Join-Path $b 'friendship.json') | Should -Be $false
         $ord = Get-Content (Join-Path $b 'notch-order.json') -Raw | ConvertFrom-Json
         (@($ord) -join ',') | Should -Be 's2,s1'
         $cfg = Get-Content (Join-Path $b 'config.json') -Raw | ConvertFrom-Json
         $cfg.PSObject.Properties['$extras'] | Should -BeNullOrEmpty
         $cfg.previewLength | Should -Be 300
+        # Файл экспорта прежней версии (с дружбой) загружается: дружба просто пропускается.
+        $c = New-Root 'exp-c'
+        $old = Join-Path $TestDrive 'export-old.json'
+        '{"$claudeNotifier":"settings","$extras":{"friendship":{"affection":42.5,"lastPet":123},"notchOrder":["s2","s1"]}}' | Set-Content $old -Encoding UTF8
+        Import-NotifierSettings -Path $old -DataRoot $c | Should -Be ''
+        Test-Path (Join-Path $c 'friendship.json') | Should -Be $false
+        $ord = Get-Content (Join-Path $c 'notch-order.json') -Raw | ConvertFrom-Json
+        (@($ord) -join ',') | Should -Be 's2,s1'
         $script:NotchOrder = $null
     }
 }

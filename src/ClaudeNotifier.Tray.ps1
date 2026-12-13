@@ -255,7 +255,7 @@ function Invoke-NotifierEventBatch {
                 if (-not $notifyOnly) { $sessions = Update-NotifierSessionList -Sessions $sessions -Event $event }
             }
             catch { Write-NotifierLog -Level ERROR -Message "tray: статус сеанса не обновлён: $($_.Exception.Message)" -DataRoot $DataRoot }
-            try { Invoke-NotifierMascotEvent -Event $event -Before $before -DataRoot $DataRoot } catch { }   # маскот: радость, салют, чай, опыт и уровни
+            try { Invoke-NotifierMascotEvent -Event $event -Before $before -DataRoot $DataRoot } catch { }   # маскот: опыт за «Готово», пятая ошибка подряд — передохнуть
             try { Invoke-NotifierAutoEvent -Event $event -DataRoot $DataRoot } catch { Write-NotifierLog -Level WARN -Message "tray: автоматика: $($_.Exception.Message)" -DataRoot $DataRoot }   # таймлайн, лимит
             $wasRequest = $event.type -eq 'request'
             if ($wasRequest) { $event.type = 'permission' }   # уведомление, звук и история — как «Нужно разрешение»
@@ -291,6 +291,20 @@ function Invoke-NotifierEventBatch {
                 $shown++
                 Write-NotifierLog -Level INFO -Message "tray: 'done' без уведомления — Claude ничего не спросил" -DataRoot $DataRoot
                 continue
+            }
+            # Чат этого сеанса и так перед вами (его окно или приложение Claude впереди) — ни уведомления, ни звука,
+            # ни пуша: вы видите его сами. Напоминание-повтор — показывать (вы просили напомнить).
+            if (-not $NoOutput -and $script:BusyProbe -and @('done', 'permission', 'error') -contains $event.type -and -not ($event.PSObject.Properties['reminder'] -and $event.reminder)) {
+                $front = $false
+                try {
+                    $cur = @($sessions | Where-Object { [string]$_.session_id -eq [string]$event.session_id }) | Select-Object -First 1
+                    if ($cur) { $front = Test-NotifierChatInFront -Session $cur }
+                } catch { }
+                if ($front) {
+                    $shown++
+                    Write-NotifierLog -Level INFO -Message "tray: '$($event.type)' без уведомления $([char]0x2014) чат сеанса и так перед вами" -DataRoot $DataRoot
+                    continue
+                }
             }
             # Умная тишина: игра на весь экран, презентация или звонок — уведомление придёт сводкой позже.
             if (-not $NoOutput -and $config.smartQuiet.enabled) {

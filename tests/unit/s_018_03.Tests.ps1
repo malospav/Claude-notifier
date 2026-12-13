@@ -3,8 +3,6 @@
     . (Join-Path $repoRoot 'src\ClaudeNotifier.Tray.ps1')
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [void](Import-NotifierUi)
-    # Прежние маскоты и игры выключены (маскот один — Claude, только статус), но код остался: проверяем его включённым.
-    [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $false; [ClaudeNotifier.Ui.NotchView]::Playful = $true
     # Анимации проверяются при включённых эффектах — и на машинах, где они в Windows выключены (GitHub Actions).
     [ClaudeNotifier.Ui.Motion]::Force($true)
 
@@ -14,10 +12,10 @@
         $bmp = New-Object System.Drawing.Bitmap $sz.Width, $sz.Height
         try { $Form.View.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle(0, 0, $sz.Width, $sz.Height))) } finally { $bmp.Dispose() }
     }
-    function Get-Frame([string]$Kind, $Mood) {
+    function Get-Frame($Mood) {
         $b = New-Object System.Drawing.Bitmap 120, 100
         $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::Black)
-        [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF(20, 20, 80, 64)), $Kind, 'waiting', 0, 1, $false, $Mood)
+        [ClaudeNotifier.Ui.Mascot]::Paint($g, (New-Object System.Drawing.RectangleF(20, 20, 80, 64)), 'waiting', 0, 1, $false, $Mood)
         $g.Dispose(); return $b
     }
 }
@@ -39,81 +37,23 @@ Describe 's_018_03 · пружины, сжатие, запаздывание' {
         ([ClaudeNotifier.Ui.MascotMotion]::EaseOutBack(0.7) -gt 1) | Should -Be $true   # перелёт
     }
 
-    It 'сжатие, запаздывание верха, наклон, подъём и брови меняют кадр; без них — как без настроения' {
-        $plain = Get-Frame 'flatsphynx' (New-Object ClaudeNotifier.Ui.CatMood)
+    It 'сжатие, запаздывание верха, наклон и подъём меняют кадр; без них — как без настроения' {
+        $plain = Get-Frame (New-Object ClaudeNotifier.Ui.CatMood)
         try {
-            $none = Get-Frame 'flatsphynx' $null
+            $none = Get-Frame $null
             try { (Compare-NotifierBitmap -A $plain -B $none) | Should -Be 0 } finally { $none.Dispose() }
-            foreach ($set in @({ param($m) $m.SquashY = 0.8 }, { param($m) $m.Shear = 0.2 }, { param($m) $m.Lean = 12 }, { param($m) $m.Lift = 0.15 }, { param($m) $m.Brow = 1 })) {
+            foreach ($set in @({ param($m) $m.SquashY = 0.8 }, { param($m) $m.Shear = 0.2 }, { param($m) $m.Lean = 12 }, { param($m) $m.Lift = 0.15 })) {
                 $m = New-Object ClaudeNotifier.Ui.CatMood; & $set $m
-                $f = Get-Frame 'flatsphynx' $m
+                $f = Get-Frame $m
                 try { (Compare-NotifierBitmap -A $f -B $plain -Threshold 20) | Should -BeGreaterThan 0 } finally { $f.Dispose() }
             }
         }
         finally { $plain.Dispose() }
     }
-
-    It 'моргание живое: разные промежутки, иногда двойное; без анимации не моргает' {
-        $starts = New-Object System.Collections.ArrayList
-        $prev = $false; $doubles = 0; $lastEnd = -10.0
-        for ($i = 0; $i -lt 6000; $i++) {
-            $t = $i / 100.0
-            $b = [ClaudeNotifier.Ui.FlatFxProbe]::Blink($t, 9)
-            if ($b -and -not $prev) { if ($t - $lastEnd -lt 0.3) { $doubles++ } else { [void]$starts.Add($t) } }
-            if (-not $b -and $prev) { $lastEnd = $t }
-            $prev = $b
-        }
-        ($starts.Count -ge 8 -and $starts.Count -le 18) | Should -Be $true -Because "морганий за минуту: $($starts.Count)"
-        $gaps = @(for ($i = 1; $i -lt $starts.Count; $i++) { [Math]::Round($starts[$i] - $starts[$i - 1], 1) })
-        (@($gaps | Sort-Object -Unique).Count -gt 2) | Should -Be $true   # промежутки разные
-        ($doubles -ge 1) | Should -Be $true
-        [ClaudeNotifier.Ui.FlatFxProbe]::BlinkStill(1.0, 5) | Should -Be $false
-    }
 }
 
-Describe 's_018_03 · детали: моргание, тень, глаза' {
-    It 'моргание: веки сначала прищурены, потом закрыты, потом снова прищур' {
-        $seen = @()
-        for ($i = 0; $i -lt 3000; $i++) { $e = [ClaudeNotifier.Ui.FlatFxProbe]::BlinkEye($i / 200.0, 9); if ($e -and ($seen.Count -eq 0 -or $seen[-1] -ne $e)) { $seen += $e } }
-        ($seen -join ',') | Should -Match '^squint,closed,squint'
-    }
-
-    It 'тень остаётся на земле, когда маскот поднимается (и становится меньше)' {
-        function Get-ShadowRow($Lift) {
-            $b = New-Object System.Drawing.Bitmap 140, 140
-            $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::FromArgb(120, 120, 120))
-            $m = New-Object ClaudeNotifier.Ui.CatMood; $m.Lift = $Lift
-            [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF(20, 40, 100, 80)), 'penguin', 'waiting', 0, 1, $false, $m)
-            $g.Dispose()
-            # Ряд земли: тёмные пиксели тени на сером фоне.
-            $y = [int](120 - 80 * 0.07); $dark = 0
-            for ($x = 0; $x -lt 140; $x++) { $c = $b.GetPixel($x, $y); if ($c.R -lt 116 -and $c.R -gt 30 -and [Math]::Abs($c.R - $c.G) -lt 5 -and [Math]::Abs($c.R - $c.B) -lt 5) { $dark++ } }   # серые — тень (тело синее, лапки оранжевые)
-            $b.Dispose(); return $dark
-        }
-        $low = Get-ShadowRow 0.2    # оба — в воздухе: лапки не закрывают тень
-        $high = Get-ShadowRow 0.5
-        ($low -gt 10) | Should -Be $true
-        ($high -gt 3) | Should -Be $true -Because 'тень осталась на земле'
-        ($high -lt $low) | Should -Be $true -Because 'в воздухе тень меньше'
-    }
-
-    It 'новые глаза «улыбка» и «широкие» рисуются у всех маскотов' {
-        $b = New-Object System.Drawing.Bitmap 120, 100
-        $g = [System.Drawing.Graphics]::FromImage($b)
-        try {
-            foreach ($k in [ClaudeNotifier.Ui.Mascot]::Kinds) {
-                foreach ($e in @('smile', 'wide')) {
-                    $m = New-Object ClaudeNotifier.Ui.CatMood; $m.EyesOverride = $e
-                    [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF(10, 10, 100, 80)), $k, 'waiting', 0, 1, $false, $m)
-                }
-            }
-        }
-        finally { $g.Dispose(); $b.Dispose() }
-    }
-}
-
-Describe 's_018_03 · маскоты в шторке: переход, появление, уход, соседи, перелёт' {
-    It 'смена статуса — плавный переход; новый — выпрыгивает, соседи удивляются; ушедшему машут' {
+Describe 's_018_03 · маскоты в шторке: переход, появление, уход, перелёт' {
+    It 'смена статуса — плавный переход; новый — выпрыгивает; ушедший машет и уходит вниз' {
         $f = New-Object ClaudeNotifier.Ui.NotchForm
         try {
             $v = $f.View
@@ -121,11 +61,9 @@ Describe 's_018_03 · маскоты в шторке: переход, появл
             Invoke-Draw $f
             $v.MotionCount | Should -Be 2
             $v.SetItems([ClaudeNotifier.Ui.NotchItem[]]@((New-It 'a' 'waiting'), (New-It 'b' 'waiting'), (New-It 'c' 'working')))
-            $v.ReactionOf('a') | Should -Be 'notice'
-            $v.ReactionOf('c') | Should -Be $null
+            $v.MotionCount | Should -Be 3
             Invoke-Draw $f   # во время перехода (два кадра смешиваются) и выпрыгивания — рисуется
             $v.SetItems([ClaudeNotifier.Ui.NotchItem[]]@((New-It 'a' 'waiting'), (New-It 'c' 'working')))
-            $v.ReactionOf('a') | Should -Be 'wave'
             $v.LeavingCount | Should -Be 1
             Invoke-Draw $f
             [ClaudeNotifier.Ui.NotchView]::LeaveSeconds = 0
@@ -136,7 +74,7 @@ Describe 's_018_03 · маскоты в шторке: переход, появл
         finally { [ClaudeNotifier.Ui.NotchView]::LeaveSeconds = 0.6; $f.Dispose() }
     }
 
-    It 'раскрытие: главный маскот сразу на своём месте (без перелёта), маскоты рады вас видеть; потом — без кадров' {
+    It 'раскрытие: главный маскот сразу на своём месте (без перелёта); потом — без кадров' {
         $f = New-Object ClaudeNotifier.Ui.NotchForm
         try {
             $v = $f.View
@@ -144,11 +82,10 @@ Describe 's_018_03 · маскоты в шторке: переход, появл
             $f.SetExpanded($false, $null); Invoke-Draw $f
             $f.SetExpanded($true, 'home'); $v.Page = 'home'; Invoke-Draw $f
             $v.FlyActive | Should -Be $false      # не летит по диагонали через шторку
-            $v.OpenGreeting | Should -Be $true    # «ой!», улыбка, сердечко
             $step = $v.GetType().GetMethod('StepMotions', [Reflection.BindingFlags]'NonPublic,Instance')
             $busy = $true
             for ($i = 0; $i -lt 200 -and $busy; $i++) { Start-Sleep -Milliseconds 20; $busy = [bool]$step.Invoke($v, @()) }
-            $busy | Should -Be $false             # реакция кончилась — 60 кадров/с больше не нужны
+            $busy | Should -Be $false             # пружины успокоились — 60 кадров/с больше не нужны
         }
         finally { $f.Dispose() }
     }
@@ -162,33 +99,6 @@ Describe 's_018_03 · маскоты в шторке: переход, появл
             for ($i = 0; $i -lt 5; $i++) { Invoke-Draw $f; Start-Sleep -Milliseconds 40 }
         }
         finally { [ClaudeNotifier.Ui.NotchView]::IdleSceneAfter = 40; $f.Dispose() }
-    }
-}
-
-Describe 's_018_03 · украшения держатся на голове' {
-    BeforeAll {
-        # Середина синих пикселей ночного колпака (по высоте) — где колпак на картинке.
-        function Get-CapY([string]$Kind, [double]$Lift, [double]$Lean) {
-            $b = New-Object System.Drawing.Bitmap 160, 160
-            $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::Black)
-            $m = New-Object ClaudeNotifier.Ui.CatMood; $m.Play = $true; $m.Outfit = 'night'; $m.Lift = $Lift; $m.Lean = $Lean
-            [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF(30, 70, 100, 80)), $Kind, 'waiting', 0, 1, $false, $m)
-            $g.Dispose()
-            $sum = 0.0; $n = 0
-            for ($y = 0; $y -lt 160; $y += 2) { for ($x = 0; $x -lt 160; $x += 2) { $c = $b.GetPixel($x, $y); if ($c.B -gt 150 -and $c.R -lt 110 -and $c.G -lt 150) { $sum += $y; $n++ } } }
-            $b.Dispose()
-            if ($n -eq 0) { return -1 }
-            return $sum / $n
-        }
-    }
-
-    It 'колпак у <Kind> поднимается вместе с головой' -TestCases @(@{ Kind = 'penguin' }, @{ Kind = 'kitty' }, @{ Kind = 'bee' }, @{ Kind = 'mochi' }, @{ Kind = 'dino' }) {
-        param($Kind)
-        $y0 = Get-CapY $Kind 0 0
-        $y1 = Get-CapY $Kind 0.25 0
-        ($y0 -gt 0) | Should -Be $true -Because 'колпак нарисован'
-        # Подъём на 0,25 высоты (80 px) — колпак выше примерно на 20 px.
-        ($y0 - $y1) | Should -BeGreaterThan 12
     }
 }
 
@@ -254,39 +164,4 @@ Describe 's_018_03 · кнопки не выходят за шторку' {
     }
 }
 
-Describe 's_018_03 · окно «Анимации»' {
-    It 'все сценки строятся и рисуются у каждого маскота; окно открывается и листается' {
-        $n = [ClaudeNotifier.Ui.MascotPreview]::Scenes.Length
-        ($n -ge 20) | Should -Be $true
-        $bmp = New-Object System.Drawing.Bitmap 140, 120
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        try {
-            foreach ($k in [ClaudeNotifier.Ui.Mascot]::Kinds) {
-                for ($s = 0; $s -lt $n; $s++) {
-                    foreach ($a in @(0.1, 0.9, 2.0)) {
-                        $m = New-Object ClaudeNotifier.Ui.CatMood
-                        $st = [ClaudeNotifier.Ui.MascotPreview]::Build($s, $a, 1.0, $m)
-                        [ClaudeNotifier.Ui.Mascot]::PaintKind($g, (New-Object System.Drawing.RectangleF(20, 30, 100, 76)), $k, $st, 1.0, 3, $true, $m)
-                    }
-                }
-            }
-        }
-        finally { $g.Dispose(); $bmp.Dispose() }
-        $script:TrayDataRoot = Join-Path $TestDrive 'pv'
-        New-Item -ItemType Directory $script:TrayDataRoot -Force | Out-Null
-        $w = Show-NotifierMascotPreview
-        try {
-            $w.Visible | Should -Be $true
-            $w.Text | Should -Match '^Анимации · '
-            (Show-NotifierMascotPreview) | Should -Be $w   # второе окно не открывается
-            $w.Go(1); $w.Scene | Should -Be 1
-            $w.Go(-2); $w.Scene | Should -Be ($n - 1)
-            $b2 = New-Object System.Drawing.Bitmap $w.ClientSize.Width, $w.ClientSize.Height
-            try { $w.DrawToBitmap($b2, (New-Object System.Drawing.Rectangle(0, 0, $b2.Width, $b2.Height))) } finally { $b2.Dispose() }
-        }
-        finally { $w.Close(); $w.Dispose() }
-        @(Get-NotifierNotchSettingsRows | Where-Object { $_.Key -eq 'mascotPreview' }).Count | Should -Be 0   # маскот один — окна «Анимации» в настройках нет
-    }
-}
 
-AfterAll { [ClaudeNotifier.Ui.Mascot]::ClaudeOnly = $true; [ClaudeNotifier.Ui.NotchView]::Playful = $false }

@@ -15,7 +15,7 @@ var SPECS = [
   ['UserPromptSubmit', null, 'prompt'],
   ['SessionEnd', null, 'sessionend'],
   ['PermissionRequest', null, 'permreq', { timeout: 610 }],
-  ['Stop', null, 'replywait', { asyncRewake: true, timeout: 14700 }]
+  ['Stop', null, 'replywait', { asyncRewake: true, timeout: 86700 }]
 ];
 
 function isOurs(hook) {

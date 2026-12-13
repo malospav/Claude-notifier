@@ -218,6 +218,15 @@ Describe 's_014_01 · удобство: текст без разметки, та
         Test-NotifierAnswerAsks "Готово.`nЗапустил ``ls -la ?``" | Should -Be $false            # и в коде
         Test-NotifierAnswerAsks "Какой вариант выбрать?`n`n" | Should -Be $true
         Test-NotifierAnswerAsks '' | Should -Be $false
+        # Точнее: «?» посреди строки — Claude сам ответил; вежливая концовка — не вопрос; таблица — не вопрос
+        Test-NotifierAnswerAsks 'Почему падало? Потому что кеш устарел. Исправил.' | Should -Be $false
+        Test-NotifierAnswerAsks "Всё готово.`nДайте знать, если нужно что-то ещё." | Should -Be $false
+        Test-NotifierAnswerAsks "Итог:`n| Что? | Где? |" | Should -Be $false
+        # …а вопрос в конце с пояснением, кавычками или эмодзи и прямая просьба решить — вопрос
+        Test-NotifierAnswerAsks 'Закоммитить и отправить? (да/нет)' | Should -Be $true
+        Test-NotifierAnswerAsks "Отправить на GitHub? $([char]::ConvertFromUtf32(0x1F642))" | Should -Be $true
+        Test-NotifierAnswerAsks "Есть два варианта.`nВыберите: A или B." | Should -Be $true
+        Get-NotifierAnswerQuestion 'Сделал. Запустить тесты?' | Should -Be 'Сделал. Запустить тесты?'
         @(Get-NotifierToastButtons -Event ([pscustomobject]@{ type = 'done'; session_id = 'b'; device = 'mac' }) -Config $cfg).Count | Should -Be 0
         $cfg.quickReplies.enabled = $false
         @(Get-NotifierToastButtons -Event ([pscustomobject]@{ type = 'done'; session_id = 'b' }) -Config $cfg).Count | Should -Be 0

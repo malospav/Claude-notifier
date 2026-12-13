@@ -13,7 +13,7 @@ SPECS = [
     ('UserPromptSubmit', None, 'prompt', None),
     ('SessionEnd', None, 'sessionend', None),
     ('PermissionRequest', None, 'permreq', {'timeout': 610}),
-    ('Stop', None, 'replywait', {'asyncRewake': True, 'timeout': 14700}),
+    ('Stop', None, 'replywait', {'asyncRewake': True, 'timeout': 86700}),
 ]
 
 

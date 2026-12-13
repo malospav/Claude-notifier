@@ -118,12 +118,11 @@ namespace ClaudeNotifier.Ui {
             float bob = (float)Math.Sin(tt * 1.6) * theme.S(3) * k;
             float px = from.X + (to.X - from.X) * e, py = from.Y + (to.Y - from.Y) * e + bob;
             float sc = 0.35f + 0.65f * e, rot = -18f + 24f * e + (float)Math.Sin(tt * 1.3) * 2f * k;
-            // Маскот: первые секунды радуется, потом смотрит на листок и иногда машет.
-            CatMood md = new CatMood { Play = true, Friend = (float)Affection, Level = MascotLevel, HasLook = true, LookW = 1f };
+            // Маскот: смотрит на листок и иногда машет.
+            CatMood md = new CatMood { HasLook = true, LookW = 1f };
             md.LookX = Math.Max(-1f, Math.Min(1f, (px - cx) / theme.S(60))); md.LookY = 0.7f;
-            if (t < 2.5) { md.React = "joy"; md.ReactAge = (float)t; }
-            else { double wp = (t - 2.5) % 6.0; if (wp < 1.6) md.Wave = (float)Math.Sin(Math.PI * wp / 1.6); }
-            try { Mascot.PaintKind(g, mr, Mascot.For(null), "waiting", tt, 5, Animate, md); } catch { }
+            if (t >= 2.5) { double wp = (t - 2.5) % 6.0; if (wp < 1.6) md.Wave = (float)Math.Sin(Math.PI * wp / 1.6); }
+            try { Mascot.Paint(g, mr, "waiting", tt, 5, Animate, md); } catch { }
             if (k > 0.02f) {
                 GraphicsState st = g.Save();
                 g.TranslateTransform(px, py); g.RotateTransform(rot); g.ScaleTransform(sc, sc); g.TranslateTransform(-pw / 2, -ph / 2);

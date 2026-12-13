@@ -50,7 +50,7 @@ Describe 's_010_01 · журнал сеанса' {
         Format-NotifierTokens 950 | Should -Be '950'
         Format-NotifierTokens 12400 | Should -Be '12 тыс.'
         Format-NotifierTokens 1250000 | Should -Be '1,3 млн'
-        $now = [DateTime]::UtcNow
+        $now = [DateTime]::Today.AddHours(12).ToUniversalTime()   # полдень: начало (−75 мин) — тот же день при любом часе прогона
         $d = Format-NotifierSessionDetails -Now $now -Session ([pscustomobject]@{ started = $now.AddMinutes(-75).ToString('o'); prompt = 'Сделай тесты'; stats = [pscustomobject]@{ context = 721350; output = 885560; tools = 861; prompts = 51 } })
         $d | Should -Match '^Начат	в \d\d:\d\d · идёт 1 ч 15 мин'
         $d | Should -Match 'Контекст	721 тыс\. токенов · ответы 886 тыс\.'
@@ -313,7 +313,7 @@ Describe 's_010_01 · настройки, автозапуск, мини-окн�
         New-Item -ItemType Directory $root -Force | Out-Null
         $c = Get-NotifierConfig -DataRoot $root
         $c.approvals.enabled | Should -Be $true; $c.approvals.waitSeconds | Should -Be 600; $c.approvals.cliWaitSeconds | Should -Be 0
-        $c.quickReplies.minutes | Should -Be 240; $c.showPrompt | Should -Be $false
+        $c.quickReplies.minutes | Should -Be 720; $c.showPrompt | Should -Be $false
         [IO.File]::WriteAllText((Join-Path $root 'config.json'), '{"approvals":{"enabled":false,"waitSeconds":5},"quickReplies":{"minutes":30},"showPrompt":true}', [Text.Encoding]::UTF8)
         $c = Get-NotifierConfig -DataRoot $root
         $c.approvals.enabled | Should -Be $false

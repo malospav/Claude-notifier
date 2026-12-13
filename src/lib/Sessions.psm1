@@ -185,6 +185,8 @@ function Test-NotifierSessionAlive {
         $proc = Get-Process -Id $procId -ErrorAction SilentlyContinue
         if ($null -eq $proc -or $proc.ProcessName -notlike 'claude*') { return $false }
     }
+    # Сеанс из приложения Claude: окно одно на все чаты и пересоздаётся при перезапуске приложения — по окну не судим.
+    if ([string](Get-Prop $Session 'origin') -eq 'desktop') { return $true }
     $hwnd = [int64](Get-Prop $win 'hwnd')
     if ($hwnd -ne 0 -and -not (Test-SessionWindow -Hwnd $hwnd)) { return $false }
     return $true

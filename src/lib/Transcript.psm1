@@ -615,17 +615,26 @@ function Test-NotifierAnswerAsks {
 function Get-NotifierAnswerQuestion {
     <#
     .SYNOPSIS
-    Вопрос из конца ответа Claude — последняя из двух последних непустых строк, где есть «?» (без ссылок и `кода`),
-    не длиннее MaxLength. Нет вопроса — ''. По нему шторка показывает бегущую строку «Закоммитить и отправить?».
+    Вопрос из конца ответа Claude — последняя из двух последних непустых строк, которая обращена к вам, не длиннее
+    MaxLength. Нет вопроса — ''. По нему шторка показывает бегущую строку «Закоммитить и отправить?».
+    Обращена к вам: строка кончается на «?» (после него — только скобки, кавычки, пояснение в скобках или эмодзи)
+    или начинается с прямой просьбы решить («Подтвердите…», «Выберите…», «Please confirm…»). Вежливая концовка
+    «Дайте знать, если что-то ещё» — не вопрос (вы ничего не обязаны отвечать). «?» в ссылках, в `коде` и
+    посреди строки («Почему так? Потому что…» — Claude сам и ответил) вопросом не считается; строки-таблицы тоже.
     #>
     param([AllowEmptyString()][AllowNull()][string]$Text, [int]$MaxLength = 90)
     if ([string]::IsNullOrWhiteSpace($Text)) { return '' }
     $lines = @($Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
     $last = @($lines | Select-Object -Last 2)
+    $askVerbs = '(?i)^(подтверди(те)?|выбери(те)?|уточни(те)?|ответь(те)?|please (confirm|choose)|confirm whether)\b'
     for ($i = $last.Count - 1; $i -ge 0; $i--) {
         $l = [string]$last[$i]
+        if ($l.StartsWith('|')) { continue }   # строка таблицы
         $clean = ($l -replace 'https?://\S+', '' -replace '`[^`]*`', '').Trim()
-        if ($clean -notmatch '\?') { continue }
+        $tail = ($clean -replace '\s*\([^()]*\)\s*$', '' -replace '[\s»"''\)\]\*_!.…\p{So}\p{Cs}]+$', '')
+        $plain = $clean -replace '^\s*[-*•>]\s+', '' -replace '\*\*', ''
+        $asks = $tail.EndsWith('?') -or $clean.EndsWith('?') -or ($plain -match $askVerbs -and $plain -notmatch '(?i)\b(если|if)\b')
+        if (-not $asks) { continue }
         $q = ($l -replace '^\s*[-*•>]\s+', '' -replace '\*\*', '').Trim()
         if ($q.Length -gt $MaxLength) { $q = $q.Substring(0, $MaxLength - 1).TrimEnd() + [char]0x2026 }
         return $q

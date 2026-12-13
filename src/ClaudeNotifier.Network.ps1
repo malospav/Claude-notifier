@@ -165,7 +165,9 @@ function Get-NotifierDeviceSilentSince {
     #>
     param([Parameter(Mandatory = $true)]$Session, [datetime]$Now = [DateTime]::UtcNow, [int]$Minutes = $script:DeviceSilentMinutes)
     if (-not ($Session.PSObject.Properties['device'] -and [string]$Session.device -ne '')) { return $null }
-    if ([string]$Session.state -ne 'working') { return $null }
+    # «Работает» и «нужно разрешение» на молчащем устройстве — уже неправда: Mac уснул, запрос там давно не ждёт
+    # (Notifier держит решение не дольше часа). «Готово» — правда и без связи.
+    if (@('working', 'permission') -notcontains [string]$Session.state) { return $null }
     if (-not $script:Net) { return $null }
     $d = Find-NotifierDevice -Network $script:Net.Network -Id ([string]$Session.device)
     if ($null -eq $d) { return $null }

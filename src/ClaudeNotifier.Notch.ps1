@@ -6,8 +6,8 @@
 Подключается к ClaudeNotifier.Tray.ps1 через dot-source. Окно и отрисовка — ClaudeNotifier.Ui.NotchHost (lib\ui\Notch.cs):
 своё окно в своём потоке, поэтому анимация не зависит от работы трея. Трей передаёт данные вызовами NotchHost
 (Post в поток шторки), а щелчки забирает из очереди NotchHost.Commands в своём таймере.
-Монитор, положение и маскот — config.json: notch.screen (имя монитора; '' — второй, если есть), notch.position,
-notch.mascot (sphynx — 3D-сфинкс, flame — огонёк).
+Монитор и положение — config.json: notch.screen (имя монитора; '' — второй, если есть), notch.position.
+Маскот один на все сеансы — Claude (lib\ui\ClaudeMascot.cs), у каждого сеанса свой цвет.
 Шторка выключена — работает прежнее окно «Сеансы» и мини-окно у трея.
 #>
 
@@ -47,59 +47,6 @@ function Format-NotifierScreenName {
     return $text
 }
 
-$script:NotchMascots = @('flatsphynx', 'flame', 'boxcat', 'penguin', 'kitty', 'ghost', 'mochi', 'dino', 'frog', 'reaper', 'onigiri', 'cupcat', 'fox', 'leaf', 'bee')   # порядок — как в списке настроек
-function Format-NotifierMascot([string]$Mascot) {
-    switch ($Mascot) {
-        'flame' { return 'Огонёк' }
-        'boxcat' { return 'Котик в коробке' }
-        'penguin' { return 'Пингвин' }
-        'kitty' { return 'Белый котик' }
-        'ghost' { return 'Привидение' }
-        'mochi' { return 'Моти' }
-        'dino' { return 'Динозаврик' }
-        'frog' { return 'Лягушка с чашкой' }
-        'reaper' { return 'Жнец' }
-        'onigiri' { return 'Онигири' }
-        'cupcat' { return 'Котик в чашке' }
-        'fox' { return 'Лисёнок' }
-        'leaf' { return 'Шмалючька' }
-        'bee' { return 'Пчёлка' }
-        default { return 'Сфинкс' }
-    }
-}
-
-function Set-NotifierMascot {
-    <# .SYNOPSIS Применить маскотов из настроек: этого ПК и каждого устройства (шторка, окно сеансов, мини-окно). #>
-    param($Config = (Get-NotifierConfig -DataRoot $script:TrayDataRoot))
-    if (-not ('ClaudeNotifier.Ui.Mascot' -as [type])) { return }
-    [ClaudeNotifier.Ui.Mascot]::Kind = [string]$Config.notch.mascot
-    [ClaudeNotifier.Ui.Mascot]::ClearDevices()
-    foreach ($id in @($Config.notch.mascots.Keys)) { [ClaudeNotifier.Ui.Mascot]::SetDevice([string]$id, [string]$Config.notch.mascots[$id]) }
-}
-
-function Get-NotifierMascotOf {
-    <# .SYNOPSIS Маскот устройства ('' — этот ПК): одно из NotchMascots. У устройства без своего — как у этого ПК. #>
-    param([string]$Device = '', $Config = (Get-NotifierConfig -DataRoot $script:TrayDataRoot))
-    if ($Device -ne '' -and $Config.notch.mascots.ContainsKey($Device)) { return [string]$Config.notch.mascots[$Device] }
-    return [string]$Config.notch.mascot
-}
-
-function Switch-NotifierMascot {
-    <# .SYNOPSIS Настройки: следующий маскот этого ПК ('') или устройства (сфинкс → огонёк → …). #>
-    param([string]$Device = '')
-    $config = Get-NotifierConfig -DataRoot $script:TrayDataRoot
-    $order = $script:NotchMascots
-    $next = $order[([Array]::IndexOf($order, (Get-NotifierMascotOf -Device $Device -Config $config)) + 1) % $order.Count]
-    if ($Device -eq '') { Set-NotifierOptionValue -Name notch -Field mascot -Value $next }
-    else {
-        $map = @{}
-        foreach ($k in @($config.notch.mascots.Keys)) { $map[$k] = $config.notch.mascots[$k] }
-        $map[$Device] = $next
-        Set-NotifierOptionValue -Name notch -Field mascots -Value ([pscustomobject]$map)
-    }
-    Set-NotifierMascot
-}
-
 function Test-NotifierNotchInline {
     <#
     .SYNOPSIS
@@ -131,19 +78,16 @@ function Show-NotifierNotchInline {
 function Get-NotifierToastLogo {
     <#
     .SYNOPSIS
-    Картинка для уведомления: маскот сеанса (свой у устройства) с эмоцией по событию — «Готово» радуется,
-    запрос — круглые глаза и «о», ошибка — крестики, лимит — встревожен. Рисуется один раз в DataRoot\cache\toast.
+    Картинка для уведомления: маскот Claude с эмоцией по событию — «Готово» радуется, запрос — зовёт («!»),
+    ошибка — крестики, лимит — встревожен. Рисуется один раз в DataRoot\cache\toast.
     '' — интерфейс не загружен.
     #>
     param([Parameter(Mandatory = $true)]$Event, [string]$DataRoot = $script:TrayDataRoot)
     if (-not ('ClaudeNotifier.Ui.Mascot' -as [type])) { return '' }
-    $device = ''
-    if ($Event.PSObject.Properties['device']) { $device = [string]$Event.device }
-    $kind = [ClaudeNotifier.Ui.Mascot]::For($device)
     $type = [string]$Event.type
     if (@('done', 'permission', 'error', 'limit') -notcontains $type) { $type = 'done' }
     $dir = Join-Path $DataRoot 'cache\toast'
-    $path = Join-Path $dir "$kind-$type-v2.png"
+    $path = Join-Path $dir "claude-$type-v3.png"
     if (Test-Path -LiteralPath $path) { return $path }
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $size = 96
@@ -158,56 +102,17 @@ function Get-NotifierToastLogo {
         $m = New-Object ClaudeNotifier.Ui.CatMood
         $state = 'waiting'
         switch ($type) {
-            'done' { $m.EyesOverride = 'happy'; $m.MouthOverride = 'up' }
+            'done' { $m.EyesOverride = 'happy' }
             'permission' { $state = 'permission' }
             'error' { $state = 'error' }
-            'limit' { $m.EyesOverride = 'round'; $m.MouthOverride = 'wavy' }
+            'limit' { $m.EyesOverride = 'round' }
         }
         $r = New-Object System.Drawing.RectangleF(10, 15, 76, 63)
-        [ClaudeNotifier.Ui.Mascot]::PaintKind($g, $r, $kind, $state, 0, 1, $false, $m)
+        [ClaudeNotifier.Ui.Mascot]::Paint($g, $r, $state, 0, 1, $false, $m)
     }
     finally { $g.Dispose() }
     $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
     return $path
-}
-
-function Show-NotifierMascotPreview {
-    <# .SYNOPSIS Окно «Анимации»: все движения маскота этого ПК по очереди (одно окно — повторный щелчок его поднимает). #>
-    param($Config = (Get-NotifierConfig -DataRoot $script:TrayDataRoot))
-    $f = $script:MascotPreviewForm
-    if ($f -and -not $f.IsDisposed) { $f.Activate(); return $f }
-    $kind = [string]$Config.notch.mascot
-    $script:MascotPreviewForm = [ClaudeNotifier.Ui.MascotPreview]::Open($kind, (Format-NotifierMascot $kind))
-    return $script:MascotPreviewForm
-}
-
-function Save-NotifierFriendship {
-    <#
-    .SYNOPSIS
-    Дружба с главным маскотом (шторка присылает «affection|lastPetTicks», когда его гладят) → friendship.json.
-    #>
-    param([string]$Value, [string]$DataRoot = $script:TrayDataRoot)
-    $p = @([string]$Value -split '\|')
-    $aff = 0.0; $ticks = [int64]0
-    if ($p.Count -lt 2 -or -not [double]::TryParse($p[0], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$aff) -or
-        -not [int64]::TryParse($p[1], [ref]$ticks)) { return }
-    $aff = [Math]::Max([double]0, [Math]::Min([double]100, $aff))
-    $json = ConvertTo-Json -InputObject ([ordered]@{ affection = [Math]::Round($aff, 2); lastPet = $ticks }) -Compress
-    try { Write-NotifierTextAtomic -Path (Join-Path $DataRoot 'friendship.json') -Text $json }
-    catch { Write-NotifierLog -Level WARN -Message "notch: дружба не сохранена: $($_.Exception.Message)" -DataRoot $DataRoot }
-}
-
-function Restore-NotifierFriendship {
-    <# .SYNOPSIS friendship.json → шторка (NotchView.Affection / LastPetTicks) при запуске. #>
-    param([string]$DataRoot = $script:TrayDataRoot)
-    $path = Join-Path $DataRoot 'friendship.json'
-    if (-not (Test-Path -LiteralPath $path)) { return }
-    try {
-        $f = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)) -ErrorAction Stop
-        [ClaudeNotifier.Ui.NotchView]::Affection = [Math]::Max([double]0, [Math]::Min([double]100, [double]$f.affection))
-        [ClaudeNotifier.Ui.NotchView]::LastPetTicks = [int64]$f.lastPet
-    }
-    catch { Write-NotifierLog -Level WARN -Message "notch: friendship.json не прочитан: $($_.Exception.Message)" -DataRoot $DataRoot }
 }
 
 function Get-NotifierLevelOf {
@@ -242,60 +147,35 @@ function Save-NotifierMascotProgress {
     catch { Write-NotifierLog -Level WARN -Message "notch: прогресс маскота не сохранён: $($_.Exception.Message)" -DataRoot $DataRoot }
 }
 
-function Restore-NotifierMascotLevel {
-    <# .SYNOPSIS Уровень маскота → шторка при запуске. #>
-    param([string]$DataRoot = $script:TrayDataRoot)
-    $l = Get-NotifierLevelOf -Xp (Get-NotifierMascotProgress -DataRoot $DataRoot)
-    if ('ClaudeNotifier.Ui.NotchHost' -as [type]) { [ClaudeNotifier.Ui.NotchHost]::SetLevel($l.Level, $l.Xp, $l.Next) }
-}
-
 $script:ErrorStreak = 0
 
 function Invoke-NotifierMascotEvent {
     <#
     .SYNOPSIS
-    Маскот и события сеансов:
-      • «Готово» — радуется; задача шла час и дольше — салют; каждая задача — опыт, новый уровень — салют и
-        «выдох» с тем, что открылось (бантик, корона…);
-      • ошибка — паникует; пятая ошибка подряд — приносит чай;
-      • лимит — нервничает.
+    События сеансов для маскота:
+      • «Готово» — опыт (progress.json; уровень виден в отчёте недели);
+      • пятая ошибка подряд — «выдох» в шторке: может, передохнуть.
+    Напоминания и опоздавшие события не считаются.
     #>
     param([Parameter(Mandatory = $true)]$Event, $Before = $null, [string]$DataRoot = $script:TrayDataRoot)
-    $r = Get-NotifierEventReaction -Event $Event
-    if ($r -eq '') { return }
-    $sid = ''
-    if ($Event.PSObject.Properties['session_id'] -and $Event.session_id) { $sid = [string]$Event.session_id }
-    $notch = $false
-    try { $notch = [bool](Test-NotifierNotchActive) } catch { }
-    $levelUp = $null
+    if ($Event.PSObject.Properties['reminder'] -and $Event.reminder) { return }
+    if ($Event.PSObject.Properties['late'] -and $Event.late) { return }
     if ([string]$Event.type -eq 'done') {
         $script:ErrorStreak = 0
-        $sec = 0
-        if ($Event.PSObject.Properties['taskSeconds']) { $sec = [int64]$Event.taskSeconds }
-        elseif ($Before) { try { $sec = [int64](Get-NotifierTaskSeconds -Session $Before -Event $Event) } catch { } }
-        if ($sec -ge 3600) { $r = 'fireworks' }   # долгая задача готова — салют
         $xp = (Get-NotifierMascotProgress -DataRoot $DataRoot) + 1
         $was = (Get-NotifierLevelOf -Xp ($xp - 1)).Level
         $now = Get-NotifierLevelOf -Xp $xp
         Save-NotifierMascotProgress -Xp $xp -DataRoot $DataRoot
-        if ($notch) { [ClaudeNotifier.Ui.NotchHost]::SetLevel($now.Level, $now.Xp, $now.Next) }
-        if ($now.Level -gt $was) {
-            $unlock = ''
-            try { $unlock = [ClaudeNotifier.Ui.MascotStyle]::LevelUnlock($now.Level) } catch { }
-            $levelUp = "Маскот достиг уровня $($now.Level)!" + $(if ($unlock) { " Открыто: $unlock" } else { '' })
-            Write-NotifierLog -Level INFO -Message "notch: маскот — уровень $($now.Level) ($xp задач)" -DataRoot $DataRoot
-        }
+        if ($now.Level -gt $was) { Write-NotifierLog -Level INFO -Message "notch: маскот — уровень $($now.Level) ($xp задач)" -DataRoot $DataRoot }
     }
     elseif ([string]$Event.type -eq 'error') {
         $script:ErrorStreak++
         if ($script:ErrorStreak -eq 5) {
-            $r = 'tea'   # пять ошибок подряд — чай
+            $notch = $false
+            try { $notch = [bool](Test-NotifierNotchActive) } catch { }
             if ($notch) { [ClaudeNotifier.Ui.NotchHost]::Notice("Пять ошибок подряд $([char]0x2014) маскот принёс чай. Может, передохнуть?", 6000) }
         }
     }
-    if (-not $notch) { return }
-    [ClaudeNotifier.Ui.NotchHost]::React($sid, $r)
-    if ($levelUp) { [ClaudeNotifier.Ui.NotchHost]::LevelUp($now.Level, $levelUp) }
 }
 
 function Format-NotifierNotchPosition([string]$Position) {
@@ -307,16 +187,13 @@ function Initialize-NotifierNotch {
     param([string]$DataRoot = $script:TrayDataRoot)
     $config = Get-NotifierConfig -DataRoot $DataRoot
     [void](Import-NotifierUi)
-    Set-NotifierMascot -Config $config
     if (-not $config.notch.enabled) {
         if ([ClaudeNotifier.Ui.NotchHost]::Running) { [ClaudeNotifier.Ui.NotchHost]::Stop() }
         $script:NotchPlacement = ''
         $script:NotchExpanded = $false
         return
     }
-    Restore-NotifierFriendship -DataRoot $DataRoot
-    try { Restore-NotifierMascotLevel -DataRoot $DataRoot } catch { }
-    Update-NotifierMascotFlags -Config $config
+    Update-NotifierNotchLook -Config $config
     [ClaudeNotifier.Ui.NotchHost]::Start()
     [ClaudeNotifier.Ui.NotchHost]::SetShowStats([bool]$config.notch.stats)
     [ClaudeNotifier.Ui.NotchHost]::SetAttention([bool]$config.notch.attention)
@@ -369,7 +246,7 @@ function ConvertTo-NotifierNotchItem {
     if ($Session.PSObject.Properties['device']) { $it.Device = [string]$Session.device }   # свой маскот у устройства
     # «Похоже, остановился» — у сфинкса свой вид (сонный, в облачке «z»), не ошибка.
     if ([string]$Session.state -eq 'working' -and $Session.PSObject.Properties['stalledSince'] -and [string]$Session.stalledSince -ne '') { $it.State = 'stalled' }
-    if ($Card.StateText -eq 'Нет связи с устройством') { $it.State = 'stalled' }   # Mac молчит — сонный маскот, не ошибка
+    if ($Card.StateText -eq 'Нет связи с устройством') { $it.State = 'stalled'; $it.Offline = $true }   # Mac молчит — сонный маскот в группе «Нет связи», не зовёт
     $it.StateText = $Card.StateText
     if ($Session.PSObject.Properties['stats'] -and $Session.stats -and $Session.stats.PSObject.Properties['tools']) { $it.Tools = [int]$Session.stats.tools }
     if ($Session.PSObject.Properties['agents'] -and $Session.agents) { $it.Agents = @(@($Session.agents) | Where-Object { $_ }).Count }
@@ -390,6 +267,11 @@ function ConvertTo-NotifierNotchItem {
         catch { Write-NotifierLog -Level WARN -Message "notch: вопрос сеанса $($Session.session_id) не прочитан: $($_.Exception.Message)" -DataRoot $script:TrayDataRoot }
         if ($q) { $needs = $true; $ask = $q }
     }
+    # Вы уже открыли этот чат (окно сеанса было на переднем плане, пока он ждал) — не звать: напоминание снято.
+    if ($needs -and (Test-NotifierNotchSeen -Session $Session)) {
+        $needs = $false
+        if ($it.State -eq 'waiting') { $it.StateText = 'Готово' }
+    }
     if ($needs) {
         $since = [DateTimeOffset]::MinValue
         if (-not ($Session.PSObject.Properties['since'] -and [DateTimeOffset]::TryParse([string]$Session.since, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$since))) { $since = [DateTimeOffset]::UtcNow }
@@ -402,7 +284,8 @@ function ConvertTo-NotifierNotchItem {
         $where = if ($Session.PSObject.Properties['device'] -and [string]$Session.device -ne '') { "в Claude на устройстве «$($Card.Section)»" } else { 'в окне Claude' }
         $mins = [int](Get-NotifierConfig -DataRoot $script:TrayDataRoot).quickReplies.minutes
         if ($it.State -eq 'permission') { $it.NoReply = "Запрос ждёт ответа $where $([char]0x2014) отсюда уже нельзя: Notifier ждёт решения не дольше часа." }
-        elseif ($it.State -eq 'waiting') { $it.NoReply = "Ответить отсюда можно $mins мин после того, как Claude закончил. Сейчас $([char]0x2014) только $where." }
+        $span = if ($mins -ge 60 -and $mins % 60 -eq 0) { "$($mins / 60) ч" } else { "$mins мин" }
+        if ($it.State -eq 'waiting') { $it.NoReply = "Ответить отсюда можно $span после того, как Claude закончил. Сейчас $([char]0x2014) только $where." }
     }
     $it.Hint = Get-NotifierNotchHint -Session $Session -State $it.State -Title ([string]$Card.Title)
     $it.Pinned = [bool]$Card.Pinned
@@ -412,29 +295,6 @@ function ConvertTo-NotifierNotchItem {
     try { Add-NotifierNotchItemExtras -Item $it -Session $Session } catch { Write-NotifierLog -Level WARN -Message "notch: доп. сведения сеанса: $($_.Exception.Message)" -DataRoot $script:TrayDataRoot }
     $it.Tag = $Card
     return $it
-}
-
-function Get-NotifierDayMood {
-    <#
-    .SYNOPSIS
-    Настроение маскота по сегодняшнему дню (история уведомлений): tea — ошибок 3 и больше и их не меньше, чем «Готово»
-    (сочувствует, рядом чашка чая); cheer — с 17:00, «Готово» 5 и больше (празднует); иначе ''. Считается раз в минуту.
-    #>
-    param([datetime]$Now = [DateTime]::Now, [string]$DataRoot = $script:TrayDataRoot, [switch]$Force)
-    if (-not $Force -and $script:DayMoodAt -and ([DateTime]::UtcNow - $script:DayMoodAt).TotalSeconds -lt 60) { return $script:DayMood }
-    $done = 0; $errors = 0
-    foreach ($e in @(Get-NotifierHistory -DataRoot $DataRoot)) {
-        if ($null -eq $e) { continue }
-        $ts = [DateTimeOffset]::MinValue
-        if (-not [DateTimeOffset]::TryParse([string]$e.ts, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$ts)) { continue }
-        if ($ts.ToLocalTime().Date -ne $Now.Date) { continue }
-        switch ([string]$e.type) { 'done' { $done++ } 'error' { $errors++ } }
-    }
-    $mood = ''
-    if ($errors -ge 3 -and $errors -ge $done) { $mood = 'tea' }
-    elseif ($Now.Hour -ge 17 -and $done -ge 5) { $mood = 'cheer' }
-    $script:DayMood = $mood; $script:DayMoodAt = [DateTime]::UtcNow
-    return $mood
 }
 
 function Get-NotifierNotchFeed {
@@ -625,22 +485,13 @@ function Invoke-NotifierLimitForecastTick {
     Write-NotifierLog -Level INFO -Message "limits: прогноз $([char]0x2014) кончится к $when" -DataRoot $DataRoot
     $notch = $false
     try { $notch = [bool](Test-NotifierNotchActive) } catch { }
-    if ($notch) { [ClaudeNotifier.Ui.NotchHost]::Notice($text, 7000); [ClaudeNotifier.Ui.NotchHost]::React('', 'nervous') }
+    if ($notch) { [ClaudeNotifier.Ui.NotchHost]::Notice($text, 7000) }
     else { [void](Show-NotifierToast -Event ([pscustomobject]@{ type = 'limit'; title = 'Лимит скоро закончится'; preview = $text }) -DataRoot $DataRoot) }
 }
 
-function Update-NotifierMascotFlags {
-    <#
-    .SYNOPSIS
-    Звуки маскота (настройка; молчат при «Без звука» и в тихие часы) и наряды — в шторку.
-    #>
+function Update-NotifierNotchLook {
+    <# .SYNOPSIS Тема (светлая/тёмная) и размер шторки — из настроек в шторку. #>
     param($Config = (Get-NotifierConfig -DataRoot $script:TrayDataRoot))
-    if (-not ('ClaudeNotifier.Ui.MascotSound' -as [type])) { return }
-    [ClaudeNotifier.Ui.MascotSound]::Enabled = [bool]$Config.notch.sounds
-    [ClaudeNotifier.Ui.MascotSound]::Muted = [bool](Test-NotifierQuietTime -Config $Config)
-    [ClaudeNotifier.Ui.MascotPlay]::Seasonal = [bool]$Config.notch.seasonal
-    [ClaudeNotifier.Ui.Mascot]::ByProject = [bool]$Config.notch.byProject   # свой маскот у каждого проекта
-    if ('ClaudeNotifier.Ui.MascotColor' -as [type]) { [ClaudeNotifier.Ui.MascotColor]::Mode = [string]$Config.notch.color }
     if ('ClaudeNotifier.Ui.NotchHost' -as [type]) {
         $scale = @{ compact = 0.85; normal = 1.0; large = 1.2 }[[string]$Config.notch.size]
         if (-not $scale) { $scale = 1.0 }
@@ -677,25 +528,6 @@ function Install-NotifierMascotSounds {
         $out[$t] = $p
     }
     return $out
-}
-
-function Get-NotifierEventReaction {
-    <# .SYNOPSIS Реакция маскота на событие: done — joy, error — panic, limit — nervous; иначе ''. #>
-    param([Parameter(Mandatory = $true)]$Event)
-    if ($Event.PSObject.Properties['reminder'] -and $Event.reminder) { return '' }
-    if ($Event.PSObject.Properties['late'] -and $Event.late) { return '' }
-    switch ([string]$Event.type) { 'done' { return 'joy' } 'error' { return 'panic' } 'limit' { return 'nervous' } }
-    return ''
-}
-
-function Send-NotifierNotchReaction {
-    <# .SYNOPSIS Маскот сеанса реагирует на событие (задача готова — прыгает от радости и т. п.). #>
-    param([Parameter(Mandatory = $true)]$Event)
-    $r = Get-NotifierEventReaction -Event $Event
-    if ($r -eq '' -or -not (Test-NotifierNotchActive)) { return }
-    $sid = ''
-    if ($Event.PSObject.Properties['session_id'] -and $Event.session_id) { $sid = [string]$Event.session_id }
-    [ClaudeNotifier.Ui.NotchHost]::React($sid, $r)
 }
 
 $script:DigestDay = $null
@@ -762,20 +594,90 @@ function Invoke-NotifierDigest {
 function Push-NotifierNotchLimits {
     <# .SYNOPSIS Передать шторке полоски лимитов и состояние звука. #>
     param([bool]$SoundOff)
-    Update-NotifierMascotFlags
+    Update-NotifierNotchLook
     $l = Get-NotifierNotchLimits
     [ClaudeNotifier.Ui.NotchHost]::SetLimits([float]$l.Left5, [string]$l.Detail5, [float]$l.LeftWeek, [string]$l.DetailWeek, [bool]$l.Stale, $SoundOff)
+}
+
+function Get-NotifierNotchSeenKey {
+    <# .SYNOPSIS Ключ «этого» ожидания сеанса: статус, с какого момента и что спрашивают — новый вопрос даёт новый ключ. #>
+    param([Parameter(Mandatory = $true)]$Session)
+    $since = if ($Session.PSObject.Properties['since']) { [string]$Session.since } else { '' }
+    $preview = if ($Session.PSObject.Properties['preview']) { [string]$Session.preview } else { '' }
+    return "$([string]$Session.state)|$since|$preview"
+}
+
+function Test-NotifierNotchSeen {
+    <# .SYNOPSIS Вы уже видели это ожидание сеанса (открывали его окно) — шторка о нём не напоминает. #>
+    param([Parameter(Mandatory = $true)]$Session)
+    if (-not $script:NotchSeen) { return $false }
+    $sid = [string]$Session.session_id
+    return $script:NotchSeen.ContainsKey($sid) -and $script:NotchSeen[$sid] -eq (Get-NotifierNotchSeenKey -Session $Session)
+}
+
+function Test-NotifierChatInFront {
+    <#
+    .SYNOPSIS
+    Чат сеанса сейчас перед вами: сеанс из терминала — его окно на переднем плане; сеанс из приложения Claude —
+    на переднем плане приложение Claude (окно одно на все чаты, сохранённое окно сеанса бывает устаревшим).
+    Сеансы других устройств — никогда. Без ForegroundHwnd окно на переднем плане определяется само.
+    #>
+    param([Parameter(Mandatory = $true)]$Session, [int64]$ForegroundHwnd = 0, [string]$ForegroundProcess = $null)
+    if ($null -eq $Session) { return $false }
+    if ($Session.PSObject.Properties['device'] -and [string]$Session.device -ne '') { return $false }
+    if ($ForegroundHwnd -eq 0) {
+        $proc = ''
+        try { $ForegroundHwnd = [ClaudeNotifier.Ui.Native]::ForegroundWindow([ref]$proc) } catch { return $false }
+        if ($null -eq $ForegroundProcess) { $ForegroundProcess = $proc }
+    }
+    if ($ForegroundHwnd -eq 0) { return $false }
+    $hwnd = [int64]0
+    if ($Session.PSObject.Properties['window'] -and $Session.window -and $Session.window.PSObject.Properties['hwnd']) { $hwnd = [int64]$Session.window.hwnd }
+    if ($hwnd -ne 0 -and $hwnd -eq $ForegroundHwnd) { return $true }
+    return [string]$Session.origin -eq 'desktop' -and [string]$ForegroundProcess -eq 'claude'
+}
+
+function Update-NotifierNotchSeen {
+    <#
+    .SYNOPSIS
+    Сеанс ждёт вас (вопрос, разрешение, ошибка), а его чат сейчас перед вами — запомнить это ожидание как увиденное.
+    «Перед вами»: сеанс из терминала — его окно на переднем плане; сеанс из приложения Claude — на переднем плане
+    приложение Claude (окно у них одно на все чаты, и сохранённое окно сеанса бывает устаревшим).
+    Сеансы других устройств так не отмечаются. Новый вопрос или новый запрос — новое ожидание, шторка снова позовёт.
+    #>
+    param([AllowEmptyCollection()][object[]]$Sessions = @(), [int64]$ForegroundHwnd = 0, [string]$ForegroundProcess = $null)
+    if (-not $script:NotchSeen) { $script:NotchSeen = @{} }
+    if ($ForegroundHwnd -eq 0) {
+        $proc = ''
+        try { $ForegroundHwnd = [ClaudeNotifier.Ui.Native]::ForegroundWindow([ref]$proc) } catch { return }
+        if ($null -eq $ForegroundProcess) { $ForegroundProcess = $proc }
+    }
+    if ($ForegroundHwnd -eq 0) { return }
+    $live = @{}
+    foreach ($s in $Sessions) {
+        if ($null -eq $s) { continue }
+        $sid = [string]$s.session_id
+        $live[$sid] = $true
+        if (@('waiting', 'permission', 'error') -notcontains [string]$s.state) { continue }
+        if (-not (Test-NotifierChatInFront -Session $s -ForegroundHwnd $ForegroundHwnd -ForegroundProcess $ForegroundProcess)) { continue }
+        $key = Get-NotifierNotchSeenKey -Session $s
+        if ($script:NotchSeen[$sid] -ne $key) {
+            $script:NotchSeen[$sid] = $key
+            Write-NotifierLog -Level INFO -Message "notch: сеанс $sid открыт в окне — напоминание снято" -DataRoot $script:TrayDataRoot
+        }
+    }
+    foreach ($k in @($script:NotchSeen.Keys)) { if (-not $live.ContainsKey($k)) { $script:NotchSeen.Remove($k) } }
 }
 
 function Update-NotifierNotch {
     <# .SYNOPSIS Из обновления сеансов (раз в 5 с и после событий): персонажи, полоски лимитов, страница «Устройства». #>
     param([AllowEmptyCollection()][object[]]$Sessions = @())
     if (-not (Test-NotifierNotchActive)) { return }
+    try { Update-NotifierNotchSeen -Sessions $Sessions } catch { Write-NotifierLog -Level WARN -Message "notch: открытые чаты: $($_.Exception.Message)" -DataRoot $script:TrayDataRoot }
     $config = Get-NotifierConfig -DataRoot $script:TrayDataRoot
     Set-NotifierNotchPlacement -Config $config   # монитор отключили или сменили разрешение — переставить
     [ClaudeNotifier.Ui.NotchHost]::SetItems((Get-NotifierNotchItems -Sessions $Sessions -Config $config))
     Push-NotifierNotchLimits -SoundOff ([bool]$config.quiet.enabled)
-    try { [ClaudeNotifier.Ui.NotchView]::DayMood = Get-NotifierDayMood } catch { }
     [ClaudeNotifier.Ui.NotchHost]::SetUpdate([bool]$script:UpdateInfo)   # значок «Обновление» в верхней панели
     $script:NotchSessions = $Sessions
     if ($script:NotchExpanded -and $script:NotchPage -eq 'devices') { Push-NotifierNotchPage -Page devices }
@@ -1109,9 +1011,8 @@ function Invoke-NotifierNotchSetting {
             Set-NotifierOptionValue -Name notch -Field attention -Value $on
             if (Test-NotifierNotchActive) { [ClaudeNotifier.Ui.NotchHost]::SetAttention($on) }
         }
-        '^notch\.(sounds|seasonal|inline|byProject|limitResume)$' {
+        '^notch\.(inline|limitResume)$' {
             Set-NotifierOptionValue -Name notch -Field $Matches[1] -Value (-not [bool]$c.notch[$Matches[1]])
-            Update-NotifierMascotFlags
         }
         '^notch\.stats$' {
             $on = -not [bool]$c.notch.stats
@@ -1244,16 +1145,6 @@ function Get-NotifierSelectOptions {
             if (@('left', 'right') -notcontains $cur) { $cur = 'center' }
             foreach ($v in @('left', 'center', 'right')) { New-SelectOption $v (Format-NotifierNotchPosition $v) ($v -eq $cur) }
         }
-        '^(?:notch\.mascot|mascot:(.*))$' {
-            $dev = if ($Matches[1]) { [string]$Matches[1] } else { '' }
-            if ($dev -ne '') {
-                # У устройства может не быть своего маскота — тогда как у этого ПК.
-                $own = $c.notch.mascots.ContainsKey($dev)
-                New-SelectOption '' "Как у этого ПК ($(Format-NotifierMascot ([string]$c.notch.mascot)))" (-not $own)
-                foreach ($v in $script:NotchMascots) { New-SelectOption $v (Format-NotifierMascot $v) ($own -and [string]$c.notch.mascots[$dev] -eq $v) }
-            }
-            else { foreach ($v in $script:NotchMascots) { New-SelectOption $v (Format-NotifierMascot $v) ([string]$c.notch.mascot -eq $v) } }
-        }
         '^remind$' { Get-NumberSelectOptions -Values 1, 3, 5, 10, 15 -Current ([string][int]$c.approvals.remindMinutes) -Off '0' -Format { "$($args[0]) мин" } }
         '^push\.remind$' { Get-NumberSelectOptions -Values 15, 30, 60, 120 -Current ([string][int]$c.push.remind) -Off '0' -Format { "Через $($args[0]) мин" } }
         '^notch\.digest$' {
@@ -1264,10 +1155,6 @@ function Get-NotifierSelectOptions {
             New-SelectOption 'dark' 'Тёмная' ([string]$c.notch.theme -eq 'dark')
             New-SelectOption 'light' 'Светлая' ([string]$c.notch.theme -eq 'light')
             New-SelectOption 'auto' 'Как в Windows' ([string]$c.notch.theme -eq 'auto')
-        }
-        '^notch\.color$' {
-            $names = [ordered]@{ none = 'Как есть'; h60 = 'Оттенок +60°'; h120 = 'Оттенок +120°'; h180 = 'Оттенок 180°'; h240 = 'Оттенок −120°'; h300 = 'Оттенок −60°'; pastel = 'Пастель'; mono = 'Чёрно-белый' }
-            foreach ($k in $names.Keys) { New-SelectOption $k $names[$k] ([string]$c.notch.color -eq $k) }
         }
         '^notch\.size$' {
             New-SelectOption 'compact' 'Компактная' ([string]$c.notch.size -eq 'compact')
@@ -1356,7 +1243,6 @@ function Get-NotifierSelectLabel {
     $cur = @(Get-NotifierSelectOptions -Key $Key -Config $Config | Where-Object { $_.Current }) | Select-Object -First 1
     if ($null -eq $cur) { return '' }
     $label = [string]$cur.Label
-    if ($Key -like 'mascot:?*' -and [string]$cur.Value -eq '') { return 'Как у ПК' }
     if ($Key -eq 'hotkey' -and [string]$cur.Value -eq 'auto') { return 'Win+Shift+C' }
     return $label
 }
@@ -1364,7 +1250,7 @@ function Get-NotifierSelectLabel {
 function Set-NotifierSelectValue {
     <#
     .SYNOPSIS
-    Записать вариант, выбранный в селекте, и сразу применить (место шторки, маскот, горячая клавиша).
+    Записать вариант, выбранный в селекте, и сразу применить (место шторки, тема, горячая клавиша).
     Принимается только значение из Get-NotifierSelectOptions; действия «*file» / «*play» — у звука.
     #>
     param([Parameter(Mandatory = $true)][string]$Key, [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Value)
@@ -1373,26 +1259,15 @@ function Set-NotifierSelectValue {
     switch -Regex ($Key) {
         '^notch\.screen$' { Set-NotifierOptionValue -Name notch -Field screen -Value $Value; Set-NotifierNotchPlacement }
         '^notch\.position$' { Set-NotifierOptionValue -Name notch -Field position -Value $Value; Set-NotifierNotchPlacement }
-        '^(?:notch\.mascot|mascot:(.*))$' {
-            $dev = if ($Matches[1]) { [string]$Matches[1] } else { '' }
-            if ($dev -eq '') { Set-NotifierOptionValue -Name notch -Field mascot -Value $Value }
-            else {
-                $map = @{}
-                foreach ($k in @($config.notch.mascots.Keys)) { $map[$k] = $config.notch.mascots[$k] }
-                if ($Value -eq '') { $map.Remove($dev) } else { $map[$dev] = $Value }   # '' — снова как у этого ПК
-                Set-NotifierOptionValue -Name notch -Field mascots -Value ([pscustomobject]$map)
-            }
-            Set-NotifierMascot
-        }
         '^remind$' { Set-NotifierOptionValue -Name approvals -Field remindMinutes -Value ([int]$Value) }
         '^push\.remind$' { Set-NotifierOptionValue -Name push -Field remind -Value ([int]$Value) }
         '^notch\.digest$' {
             if ($Value -eq 'off') { Set-NotifierOptionValue -Name notch -Field digest -Value $false }
             else { Set-NotifierOptionValue -Name notch -Field digest -Value $true; Set-NotifierOptionValue -Name notch -Field digestHour -Value ([int]$Value) }
         }
-        '^notch\.(theme|size|color)$' {
+        '^notch\.(theme|size)$' {
             Set-NotifierOptionValue -Name notch -Field $Matches[1] -Value $Value
-            Update-NotifierMascotFlags
+            Update-NotifierNotchLook
             Set-NotifierNotchPlacement -Force
         }
         '^update\.channel$' {
@@ -1465,33 +1340,16 @@ function Show-NotifierSelect {
     )
     $options = @(Get-NotifierSelectOptions -Key $Key)
     if ($options.Count -eq 0) { return }
-    if ($script:SelectMenu -and -not $script:SelectMenu.IsDisposed) {
-        foreach ($it in @($script:SelectMenu.Items)) { if ($it.Image) { $it.Image.Dispose() } }   # картинки маскотов
-        $script:SelectMenu.Dispose()
-    }
+    if ($script:SelectMenu -and -not $script:SelectMenu.IsDisposed) { $script:SelectMenu.Dispose() }
     $theme = [ClaudeNotifier.Ui.Theme]::Create($true)
     $menu = New-NotifierMenu -Theme $theme
     $menu.ShowCheckMargin = $true
     if ($Width -gt 0) { $menu.MinimumSize = New-Object System.Drawing.Size($Width, 0) }
-    # Маскоты — с картинкой у каждого пункта: выбирать по виду, а не по названию.
-    $mascots = $Key -match '^(notch\.mascot|mascot:)'
-    $pcMascot = ''
-    if ($mascots -and ('ClaudeNotifier.Ui.Mascot' -as [type])) {
-        $menu.ShowImageMargin = $true
-        $menu.ImageScalingSize = New-Object System.Drawing.Size($theme.S(30), $theme.S(30))
-        $pcMascot = [string](Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.mascot
-    }
-    else { $mascots = $false }
     $script:SelectAfter = $After
     foreach ($o in $options) {
         if ($o.Separator) { [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) }
         $mi = New-Object System.Windows.Forms.ToolStripMenuItem ([string]$o.Label)
         $mi.Padding = New-Object System.Windows.Forms.Padding($theme.S(4), $theme.S(5), $theme.S(8), $theme.S(5))
-        if ($mascots) {
-            $kind = if ([string]$o.Value -eq '') { $pcMascot } else { [string]$o.Value }   # «Как у этого ПК» — маскот ПК
-            $mi.Image = [ClaudeNotifier.Ui.Mascot]::Preview($kind, $theme.S(30))
-            $mi.ImageScaling = [System.Windows.Forms.ToolStripItemImageScaling]::None
-        }
         $mi.Checked = [bool]$o.Current
         $mi.Tag = @{ Key = $Key; Value = [string]$o.Value }
         $mi.add_Click({
@@ -1513,8 +1371,8 @@ function Export-NotifierSettings {
     <#
     .SYNOPSIS
     Настройки (config.json) — в файл для другого ПК. chainStatusLine не переносится: это команда этого ПК.
-    Нет config.json — пишутся настройки по умолчанию. Заодно переносятся дружба с маскотом (friendship.json) и
-    порядок плашек шторки (notch-order.json) — в поле '$extras'.
+    Нет config.json — пишутся настройки по умолчанию. Заодно переносится порядок плашек шторки (notch-order.json) —
+    в поле '$extras'.
     #>
     param([Parameter(Mandatory = $true)][string]$Path, [string]$DataRoot = $script:TrayDataRoot)
     $src = Join-Path $DataRoot 'config.json'
@@ -1523,7 +1381,7 @@ function Export-NotifierSettings {
     if ($obj.PSObject.Properties['chainStatusLine']) { $obj.PSObject.Properties.Remove('chainStatusLine') }
     $obj | Add-Member -NotePropertyName '$claudeNotifier' -NotePropertyValue 'settings' -Force   # метка: это файл наших настроек
     $extras = [ordered]@{}
-    foreach ($pair in @(@('friendship', 'friendship.json'), @('notchOrder', 'notch-order.json'))) {
+    foreach ($pair in @(, @('notchOrder', 'notch-order.json'))) {
         $f = Join-Path $DataRoot $pair[1]
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
         try {
@@ -1567,19 +1425,9 @@ function Import-NotifierSettings {
     $tmp = "$dst.tmp-$PID"
     [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $obj -Depth 8), (New-Object System.Text.UTF8Encoding $false))
     Move-Item -LiteralPath $tmp -Destination $dst -Force
-    # Дружба с маскотом и порядок плашек (если они есть в файле). Неверные — пропускаются.
+    # Порядок плашек (если он есть в файле; неверные id пропускаются). Дружба с маскотом из старых файлов — не нужна.
     if ($extras -is [System.Management.Automation.PSCustomObject]) {
         $utf8 = New-Object System.Text.UTF8Encoding $false
-        $fr = $extras.PSObject.Properties['friendship']
-        if ($fr -and $fr.Value -is [System.Management.Automation.PSCustomObject] -and $fr.Value.PSObject.Properties['affection']) {
-            $aff = 0.0
-            if ([double]::TryParse([string]$fr.Value.affection, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$aff)) {
-                $last = [int64]0
-                if ($fr.Value.PSObject.Properties['lastPet']) { [void][int64]::TryParse([string]$fr.Value.lastPet, [ref]$last) }
-                $json = ConvertTo-Json -InputObject ([ordered]@{ affection = [Math]::Round([Math]::Max(0.0, [Math]::Min(100.0, $aff)), 2); lastPet = $last }) -Compress
-                [IO.File]::WriteAllText((Join-Path $DataRoot 'friendship.json'), $json, $utf8)
-            }
-        }
         $ord = $extras.PSObject.Properties['notchOrder']
         if ($ord) {
             $ids = @(@($ord.Value) | Where-Object { $_ -is [string] -and $_ -ne '' -and $_.Length -le 200 } | Select-Object -First 200)
@@ -1608,9 +1456,8 @@ function Import-NotifierSettingsDialog {
         if ((Show-NotifierFileDialog -Dialog $dlg) -ne [System.Windows.Forms.DialogResult]::OK) { return }
         $err = Import-NotifierSettings -Path $dlg.FileName
         if ($err) { [void](Show-NotifierDialog -Owner $null -Title 'Настройки не загружены' -Message $err -Primary 'Понятно'); return }
-        # Применить сразу: маскоты, место шторки, горячая клавиша, списки сеансов.
-        Set-NotifierMascot
-        Restore-NotifierFriendship
+        # Применить сразу: тема и место шторки, горячая клавиша, списки сеансов.
+        Update-NotifierNotchLook
         Set-NotifierNotchPlacement -Force
         try { [void](Register-NotifierHotKey) } catch { }
         $script:SessionsDirty = $true
@@ -1657,7 +1504,6 @@ function Invoke-NotifierNotchCommand {
                 if ($null -eq $session -or ($session.PSObject.Properties['device'] -and [string]$session.device -ne '')) { return }
                 if ((Invoke-NotifierSessionFocus -Session $session) -ne 'unknown') { Close-NotifierNotch }
             }
-            'friend' { Save-NotifierFriendship -Value ([string]$Event.Action) }   # маскота погладили — дружба
             'order' { [void](Save-NotifierNotchOrder -Id ([string]$Event.Id) -Before ([string]$Event.Action)) }
             'text' {
                 # Ответ текстом из поля шторки: на вопрос с вариантами — свой вариант, после «Готово» — сообщение.
@@ -1753,7 +1599,6 @@ function Invoke-NotifierNotchCommand {
                     if ($msg) { [ClaudeNotifier.Ui.NotchHost]::Notice($msg, 4000) }
                 }
                 elseif ($id -eq 'diag') { Show-NotifierDiagnostics }
-                elseif ($id -eq 'mascotPreview') { Show-NotifierMascotPreview }
                 elseif ($id -like 'sound.*') { $keepHold = $true; Show-NotifierSoundMenuAt -Type $id.Substring(6) -Location $Event.Location }
                 elseif ($Event.Action) { Invoke-NotifierDeviceActionById -Id $id -Action ([string]$Event.Action) }
                 Push-NotifierNotchPage

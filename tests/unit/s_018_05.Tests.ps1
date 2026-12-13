@@ -23,7 +23,7 @@
     }
 }
 
-AfterAll { [ClaudeNotifier.Ui.Motion]::Force($null); [ClaudeNotifier.Ui.MascotColor]::Mode = 'none'; [ClaudeNotifier.Ui.NotchView]::DayMood = '' }
+AfterAll { [ClaudeNotifier.Ui.Motion]::Force($null) }
 
 Describe 's_018_05 · сеансы в шторке: ждёт, закреплён, разрешить все, лента, файлы' {
     It 'сколько ждёт: подпись и нарастающая тревожность' {
@@ -222,49 +222,6 @@ Describe 's_018_05 · уведомления: правила проектов, �
         $cfg.voice.enabled = $true
         Test-NotifierVoiceDue -Event (New-Ev done shop) -Config $cfg -IdleSeconds 60 | Should -Be $false
         Test-NotifierVoiceDue -Event (New-Ev done shop) -Config $cfg -IdleSeconds 600 | Should -Be $true
-    }
-}
-
-Describe 's_018_05 · маскот: дружба, настроение дня, цвет' {
-    It 'уровни дружбы открывают бантик, искры и корону' {
-        @([ClaudeNotifier.Ui.MascotStyle]::Unlocked(10)).Count | Should -Be 0
-        @([ClaudeNotifier.Ui.MascotStyle]::Unlocked(45)) -join ',' | Should -Be 'bow'
-        @([ClaudeNotifier.Ui.MascotStyle]::Unlocked(95)) -join ',' | Should -Be 'bow,sparks,crown'
-    }
-
-    It 'цвет: «как есть» не меняет, сдвиг оттенка меняет, ч/б — серый' {
-        $c = [System.Drawing.Color]::FromArgb(255, 200, 80, 40)
-        $n = [ClaudeNotifier.Ui.MascotColor]::Apply($c, 'none')
-        "$($n.R),$($n.G),$($n.B)" | Should -Be '200,80,40'
-        $h = [ClaudeNotifier.Ui.MascotColor]::Apply($c, 'h120')
-        ($h.G -gt $h.R) | Should -Be $true
-        $m = [ClaudeNotifier.Ui.MascotColor]::Apply($c, 'mono')
-        ([Math]::Abs($m.R - $m.G) -le 1 -and [Math]::Abs($m.G - $m.B) -le 1) | Should -Be $true
-        [ClaudeNotifier.Ui.MascotColor]::Mode = 'bogus'
-        [ClaudeNotifier.Ui.MascotColor]::Mode | Should -Be 'none'
-    }
-
-    It 'главный маскот с короной, колпачком, чаем и своим цветом рисуется' {
-        $f = New-Object ClaudeNotifier.Ui.NotchForm
-        try {
-            $f.View.SetItems([ClaudeNotifier.Ui.NotchItem[]]@((New-It 'a' 'waiting')))
-            [ClaudeNotifier.Ui.NotchView]::Affection = 95
-            foreach ($mood in @('cheer', 'tea', '')) { [ClaudeNotifier.Ui.NotchView]::DayMood = $mood; Invoke-Draw $f }
-            [ClaudeNotifier.Ui.MascotColor]::Mode = 'h180'
-            $f.SetExpanded($true, 'home'); Invoke-Draw $f
-        }
-        finally { $f.Dispose(); [ClaudeNotifier.Ui.MascotColor]::Mode = 'none'; [ClaudeNotifier.Ui.NotchView]::DayMood = ''; [ClaudeNotifier.Ui.NotchView]::Affection = 0 }
-    }
-
-    It 'настроение дня по истории: много ошибок — чай; вечером много «Готово» — праздник' {
-        $root = New-Root 'mood'
-        $now = [DateTime]::Today.AddHours(19)
-        foreach ($i in 1..3) { [void](Add-NotifierHistory -Event (New-Ev error p $now.AddMinutes(-$i)) -DataRoot $root) }
-        Get-NotifierDayMood -Now $now -DataRoot $root -Force | Should -Be 'tea'
-        $root2 = New-Root 'mood2'
-        foreach ($i in 1..5) { [void](Add-NotifierHistory -Event (New-Ev done p $now.AddMinutes(-$i)) -DataRoot $root2) }
-        Get-NotifierDayMood -Now $now -DataRoot $root2 -Force | Should -Be 'cheer'
-        Get-NotifierDayMood -Now $now.Date.AddHours(12) -DataRoot $root2 -Force | Should -Be ''
     }
 }
 

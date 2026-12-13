@@ -41,8 +41,8 @@ namespace ClaudeNotifier.Ui {
                 if (phase != "error" && phase != "done" && phase.Length > 0) updLast = phase;
                 updPhaseAt = DateTime.UtcNow;
                 if (phase == "extract") updLidVel = -10;
-                if (phase == "done") { updPopVel = -12; updLidVel = -26; updConfettiPending = true; updClosed = false; React(SelectedId, "joy"); }
-                if (phase == "error") { updShake = 14; React(SelectedId, "panic"); }
+                if (phase == "done") { updPopVel = -12; updLidVel = -26; updConfettiPending = true; updClosed = false; }
+                if (phase == "error") updShake = 14;
             }
             UpdPhase = phase; UpdPct = pct; UpdDetail = detail ?? "";
             WakeUi(); Invalidate();
@@ -137,12 +137,6 @@ namespace ClaudeNotifier.Ui {
 
         static double UEase(double t) { t = Math.Max(0, Math.Min(1, t)); return 1 - Math.Pow(1 - t, 3); }
         static double UEaseBack(double t) { t = Math.Max(0, Math.Min(1, t)); double c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.Pow(t - 1, 3) + c1 * Math.Pow(t - 1, 2); }
-
-        static string UpdFriendKind() {
-            string main = Mascot.For(null);
-            foreach (string k in new string[] { "flame", "penguin", "fox", "flatsphynx" }) if (k != main) return k;
-            return "flame";
-        }
 
         // Силуэт сфинкса — рисуется раз на размер (каждый кадр заново — лишняя работа и рывки).
         static readonly Dictionary<int, Bitmap> updGlyphs = new Dictionary<int, Bitmap>();
@@ -299,14 +293,12 @@ namespace ClaudeNotifier.Ui {
                 g.Clip = o3; o3.Dispose();
             }
 
-            // Друг-маскот у финиша: машет, подбадривает; готово — прыгает от радости; ошибка — нервничает.
+            // Друг-маскот у финиша (свой цвет): машет, подбадривает.
             float fsz = theme.S(108);
             RectangleF fr = new RectangleF(fx + theme.S(28), groundY + trackH - fsz * 0.93f, fsz, fsz);
-            CatMood fm = new CatMood { Play = true, HasLook = true, LookX = -1f, LookY = 0.1f, LookW = 1f };
-            if (done) { fm.React = "joy"; fm.ReactAge = (float)((since + 0.3) % 2.5); }
-            else if (err) { fm.React = "nervous"; fm.ReactAge = (float)(since % 2.5); }
-            else { double wp = t % 4.0; if (wp < 1.6) fm.Wave = (float)Math.Sin(Math.PI * wp / 1.6); }
-            try { Mascot.PaintKind(g, fr, UpdFriendKind(), "waiting", T + 1.7f, 7, Animate, fm); } catch { }
+            CatMood fm = new CatMood { HasLook = true, LookX = -1f, LookY = 0.1f, LookW = 1f };
+            if (!done && !err) { double wp = t % 4.0; if (wp < 1.6) fm.Wave = (float)Math.Sin(Math.PI * wp / 1.6); }
+            try { Mascot.Paint(g, fr, "waiting", T + 1.7f, 7, Animate, fm); } catch { }
 
             // Посылка — где она на дорожке.
             float gsz = theme.S(64);
@@ -391,19 +383,19 @@ namespace ClaudeNotifier.Ui {
             float mx0 = Math.Max(area.X + theme.S(4), gcx - gsz / 2 - msz * 0.80f);
             if (done) mx0 = gcx - gsz / 2 - msz * 0.80f - (float)(UEase(since / 0.6) * theme.S(16));
             RectangleF mr = new RectangleF(mx0, groundY + trackH - msz * 0.93f, msz, msz);
-            CatMood mm = new CatMood { Play = true, HasLook = true, LookX = 1f, LookY = 0f, LookW = 1f, Friend = (float)Affection };
+            CatMood mm = new CatMood { HasLook = true, LookX = 1f, LookY = 0f, LookW = 1f };
             string mstate = "waiting";
             if (phase == "download") {
                 float step = (float)(1 - Math.Cos(t * 13)) * 0.5f;   // шаг — гладкая волна
                 mm.Lean = 6f; mm.Lift = 0.03f * step; mm.SquashY = 1f - 0.04f * (1 - step); mm.Shear = 0.04f;
-            } else if (phase == "verify") { mm.Brow = 0.6f; mm.Lean = 3f; mm.LookY = 0.3f; mstate = "waiting"; }
-            else if (phase == "extract") { mm.Brow = (float)(0.5 + 0.5 * Math.Sin(t * 4)); mm.LookY = 0.5f; mm.AhaAge = (float)(since % 1.8); }
+            } else if (phase == "verify") { mm.Lean = 3f; mm.LookY = 0.3f; mstate = "waiting"; }
+            else if (phase == "extract") { mm.LookY = 0.5f; mm.AhaAge = (float)(since % 1.8); }
             else if (phase == "install" || phase == "restart") {
                 float knock = (float)Math.Pow(Math.Max(0, Math.Sin(t * 8)), 2);
                 mm.Lean = 6f + 6f * knock; mm.SquashY = 1f - 0.06f * knock;
-            } else if (done) { mm.React = "joy"; mm.ReactAge = (float)(since % 2.5); mstate = "waiting"; mm.LookX = 0.6f; mm.LookY = 0.6f; }
-            else if (err) { mm.React = "panic"; mm.ReactAge = (float)Math.Min(2.4, since % 3.2); mstate = "error"; }
-            try { Mascot.PaintKind(g, mr, Mascot.For(null), mstate, T, 3, Animate, mm); } catch { }
+            } else if (done) { mstate = "waiting"; mm.LookX = 0.6f; mm.LookY = 0.6f; }
+            else if (err) mstate = "error";
+            try { Mascot.Paint(g, mr, mstate, T, 3, Animate, mm); } catch { }
             // Капелька пота от усердия.
             if (phase == "download" || phase == "install") {
                 double dp = (t * 1.1) % 1.0;

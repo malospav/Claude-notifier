@@ -124,8 +124,7 @@ namespace ClaudeNotifier.Ui {
                 RectangleF fr = mr; fr.Offset(origin.X, origin.Y); faceRects.Add(fr);
                 CatMood md = new CatMood { HasLook = true, LookW = 1f, LookY = 0.1f };
                 md.LookX = Animate ? (float)Math.Sin(T * 1.6) : 0.6f;   // озирается
-                md.Brow = 0.5f;
-                try { Mascot.PaintKind(g, mr, Mascot.For(null), "waiting", T, 2, Animate, md); } catch { }
+                try { Mascot.Paint(g, mr, "waiting", T, 2, Animate, md); } catch { }
             }
             int ty = (int)(mr.Bottom + theme.S(6));
             TextRenderer.DrawText(g, searching ? "Ничего не найдено" : "Других сеансов нет", fBold, new Rectangle(r.X, ty, r.Width, theme.S(20)), Pal(0xE5E5EA),

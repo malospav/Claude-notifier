@@ -1,8 +1,7 @@
 // claude-notifier: движение маскотов в шторке — у каждого свои пружины (сжатие, запаздывание верха, подъём).
 //  • Смена статуса — плавный переход 0,35 с (старый вид тает, новый проявляется) и мягкий «шлепок» пружиной.
-//  • Новый сеанс — маскот выпрыгивает снизу с перелётом, остальные удивлённо смотрят; закрытый — машет и уходит
-//    вниз, соседи машут ему вслед.
-//  • «Ага!» — подскакивает и поднимает брови; задумался — иногда косит глаза к носу.
+//  • Новый сеанс — маскот выпрыгивает снизу с перелётом; закрытый — машет и уходит вниз.
+//  • «Ага!» — подскакивает.
 //  • Долго ждёт ответа — сценки: потягивается, чешет ухо, дремлет и съезжает набок, подпрыгивает к соседу;
 //    без курсора иногда поглядывает на соседей. Курсор рядом со свёрнутой шторкой — смотрит на него.
 //  • Раскрытие шторки — главный маскот перелетает со своего места в свёрнутой на место в раскрытой.
@@ -21,7 +20,6 @@ namespace ClaudeNotifier.Ui {
             public DateTime Born = DateTime.MinValue, StateAt = DateTime.MinValue, LeftAt = DateTime.MinValue, AhaKick = DateTime.MinValue;
             public RectangleF Rect;
             public float LastX = float.NaN;
-            public string Device, Project;
             public int Seed;
         }
 
@@ -50,8 +48,6 @@ namespace ClaudeNotifier.Ui {
         void TrackMotions() {
             DateTime now = DateTime.UtcNow;
             HashSet<string> alive = new HashSet<string>();
-            List<string> fresh = new List<string>();
-            bool noticeOther = false;   // другой сеанс сменил статус — главный маскот оглянется на него
             foreach (NotchItem it in items) {
                 alive.Add(it.Id);
                 FaceMotion fm;
@@ -61,31 +57,17 @@ namespace ClaudeNotifier.Ui {
                     fm.Born = motionsPrimed ? now : DateTime.MinValue;   // при запуске — без выпрыгивания
                     fm.Seed = (it.Id.GetHashCode() & 0x7fff) % 97;
                     motions[it.Id] = fm;
-                    if (motionsPrimed) fresh.Add(it.Id);
                 } else if (fm.State != it.State) {
                     fm.OldState = fm.State; fm.State = it.State; fm.StateAt = now;
                     fm.Squash.Kick(-2.4f);   // шлепок: присел и отпружинил
-                    if (Expanded && motionsPrimed && it.Id != SelectedId) noticeOther = true;
                 }
-                fm.Device = it.Device; fm.Project = it.Project;
             }
-            bool gone = false;
             foreach (string k in new List<string>(motions.Keys)) {
                 if (alive.Contains(k) || k == "") continue;
                 FaceMotion fm = motions[k];
                 motions.Remove(k);
                 if (motionsPrimed && fm.Rect.Width > 0 && !Expanded && Animate) { fm.LeftAt = now; leaving.Add(fm); }
-                gone = true;
             }
-            if (motionsPrimed && Lively) {
-                // Соседи замечают друг друга: ушедшему машут, на новенького удивлённо смотрят.
-                foreach (string id in alive) {
-                    if (fresh.Contains(id)) continue;
-                    if (gone) reactions[id] = new KeyValuePair<string, DateTime>("wave", now);
-                    else if (fresh.Count > 0) reactions[id] = new KeyValuePair<string, DateTime>("notice", now);
-                }
-            }
-            if (noticeOther && Page == "home") Cue("notice");
             motionsPrimed = true;
         }
 
@@ -109,7 +91,7 @@ namespace ClaudeNotifier.Ui {
             foreach (FaceMotion fm in motions.Values) busy |= StepOne(fm, dt);
             foreach (FaceMotion fm in leaving) StepOne(fm, dt);
             leaving.RemoveAll(delegate (FaceMotion f) { return (now - f.LeftAt).TotalSeconds > LeaveSeconds; });
-            if (leaving.Count > 0 || Since(flyAt) < FlySeconds || OpenGreeting) busy = true;
+            if (leaving.Count > 0 || Since(flyAt) < FlySeconds) busy = true;
             motionBusy = busy && Animate;
             return motionBusy;
         }
@@ -124,7 +106,7 @@ namespace ClaudeNotifier.Ui {
             return busy;
         }
 
-        // Настроение от движения: пружины, выпрыгивание, брови, глаза к носу, сценки, взгляды на соседей.
+        // Настроение от движения: пружины, выпрыгивание, дыхание, «Ага!», сценки, взгляды на соседей.
         void MotionMood(FaceMotion fm, NotchItem it, CatMood md, RectangleF r, int seed) {
             if (!Animate) return;
             // Сдвинулся вбок (перестроился ряд) — верх догоняет низ. Но не когда шторку раскрывают или сворачивают
@@ -144,13 +126,8 @@ namespace ClaudeNotifier.Ui {
             string st = it != null ? it.State : "none";
             if (st == "none" || st == "stalled") md.SquashY *= 1f + 0.025f * (float)Math.Sin(T * 1.3 + seed);
             else if (st == "waiting") md.SquashY *= 1f + 0.012f * (float)Math.Sin(T * 2.1 + seed);
-            if (md.AhaAge >= 0) {
-                md.Brow = Math.Max(md.Brow, (float)Math.Sin(Math.PI * Math.Min(1f, md.AhaAge / 0.8f)));
-                if (md.AhaAge < 0.08f && Since(fm.AhaKick) > 0.5) { fm.AhaKick = DateTime.UtcNow; fm.Squash.Kick(2.6f); }   // «Ага!» — подскок
-            }
-            if (md.Deep && ((T + seed * 0.7f) % 9f) < 2.2f) md.Cross = true;
+            if (md.AhaAge >= 0 && md.AhaAge < 0.08f && Since(fm.AhaKick) > 0.5) { fm.AhaKick = DateTime.UtcNow; fm.Squash.Kick(2.6f); }   // «Ага!» — подскок
             IdleScene(fm, it, md, r, seed);
-            OpenGreetMood(it, md);   // раскрыли шторку — заметили вас и улыбнулись (NotchReact.cs)
             // Без курсора иногда поглядывает на соседей (к середине шторки).
             if (!md.HasLook && items.Count > 1) {
                 float ph = (T + seed * 1.9f) % 13f;
@@ -164,7 +141,7 @@ namespace ClaudeNotifier.Ui {
 
         // Сценки, пока сеанс давно спокойно ждёт ответа (каждые ~26 с одна, по очереди «случайно»).
         void IdleScene(FaceMotion fm, NotchItem it, CatMood md, RectangleF r, int seed) {
-            if (it == null || it.State != "waiting" || NeedsYou(it) || md.Reacting) return;
+            if (it == null || it.State != "waiting" || NeedsYou(it)) return;
             double idle = Math.Min(Since(fm.StateAt), Since(fm.Born));
             if (fm.StateAt == DateTime.MinValue && fm.Born == DateTime.MinValue) idle = double.MaxValue;
             if (idle < IdleSceneAfter) return;
@@ -177,9 +154,9 @@ namespace ClaudeNotifier.Ui {
             if (ph >= dur) return;
             float b = (float)Math.Sin(Math.PI * ph / dur);
             switch (which) {
-                case 0:   // потягивается: вытягивается вверх, глаза закрыты, ротик «о»
+                case 0:   // потягивается: вытягивается вверх, глаза закрыты
                     md.SquashY *= 1f + 0.16f * b;
-                    if (b > 0.3f) { md.EyesOverride = "closed"; md.MouthOverride = "o"; }
+                    if (b > 0.3f) md.EyesOverride = "closed";
                     break;
                 case 1:   // чешет ухо: мелко качается, щурится
                     md.Lean += 7f * (float)Math.Sin(T * 16) * b;
@@ -188,7 +165,7 @@ namespace ClaudeNotifier.Ui {
                 case 2: { // дремлет: медленно съезжает набок и вздрагивает в конце
                     float slide = MascotMotion.Smooth(Math.Min(1f, ph / 3.5f)) * (ph < 4.4f ? 1f : 1f - (ph - 4.4f) / 0.6f);
                     md.Lean += 16f * slide; md.Lift -= 0.02f * slide;
-                    if (slide > 0.2f) { md.EyesOverride = "closed"; md.MouthOverride = "flat"; }
+                    if (slide > 0.2f) md.EyesOverride = "closed";
                     break;
                 }
                 default:  // подпрыгивает к соседу и смотрит на него
@@ -200,27 +177,10 @@ namespace ClaudeNotifier.Ui {
         }
 
         // Рисует маскота; сразу после смены статуса — плавный переход: старый вид тает, новый проявляется.
-        bool tinting;
 
         void DrawMascot(Graphics g, RectangleF r, NotchItem it, string state, int seed, CatMood md, FaceMotion fm) {
-            string dev = it != null ? it.Device : null, proj = it != null ? it.Project : null;
-            // Свой цвет маскота этого ПК: рисуем в картинку и переносим через матрицу цвета.
-            if (!tinting && MascotColor.Active && !Mascot.ClaudeOnly && string.IsNullOrEmpty(dev) && r.Width >= 4) {
-                RectangleF tb = RectangleF.Inflate(r, r.Width * 0.6f, r.Height * 0.8f);
-                int tx0 = (int)Math.Floor(tb.X), ty0 = (int)Math.Floor(tb.Y), tw0 = (int)Math.Ceiling(tb.Width) + 2, th0 = (int)Math.Ceiling(tb.Height) + 2;
-                using (Bitmap tbmp = new Bitmap(tw0, th0, PixelFormat.Format32bppPArgb)) {
-                    using (Graphics tg = Graphics.FromImage(tbmp)) {
-                        tg.SmoothingMode = SmoothingMode.AntiAlias;
-                        tg.TranslateTransform(-tx0, -ty0);
-                        tinting = true;
-                        try { DrawMascot(tg, r, it, state, seed, md, fm); } finally { tinting = false; }
-                    }
-                    MascotColor.Blit(g, tbmp, tx0, ty0);
-                }
-                return;
-            }
             double since = fm != null && fm.OldState != null ? Since(fm.StateAt) : double.MaxValue;
-            if (!Animate || since >= BlendSeconds || fm.OldState == state || r.Width < 4) { Mascot.PaintItem(g, r, state, T, seed, Animate, md, dev, proj); return; }
+            if (!Animate || since >= BlendSeconds || fm.OldState == state || r.Width < 4) { Mascot.Paint(g, r, state, T, seed, Animate, md); return; }
             float k = MascotMotion.Smooth((float)(since / BlendSeconds));
             RectangleF big = RectangleF.Inflate(r, r.Width * 0.45f, r.Height * 0.6f);
             int bx = (int)Math.Floor(big.X), byy = (int)Math.Floor(big.Y), w = (int)Math.Ceiling(big.Width) + 2, h = (int)Math.Ceiling(big.Height) + 2;
@@ -230,7 +190,7 @@ namespace ClaudeNotifier.Ui {
                     using (Graphics gg = Graphics.FromImage(p.Key)) {
                         gg.SmoothingMode = SmoothingMode.AntiAlias;
                         gg.TranslateTransform(-bx, -byy);
-                        Mascot.PaintItem(gg, r, p.Value, T, seed, Animate, md, dev, proj);
+                        Mascot.Paint(gg, r, p.Value, T, seed, Animate, md);
                     }
                 }
                 Blit(g, a, bx, byy, 1f - k);
@@ -252,9 +212,9 @@ namespace ClaudeNotifier.Ui {
             foreach (FaceMotion fm in leaving) {
                 float k = (float)Math.Min(1, Since(fm.LeftAt) / LeaveSeconds);
                 CatMood md = new CatMood();
-                md.React = "wave"; md.ReactAge = 0.6f + k; md.Wave = 1f - k;
+                md.Wave = 1f - k;
                 md.Lift = -0.9f * MascotMotion.Smooth(k); md.SquashY = 1f + 0.15f * (float)Math.Sin(Math.PI * k);
-                Mascot.PaintItem(g, fm.Rect, fm.State, T, fm.Seed, Animate, md, fm.Device, fm.Project);
+                Mascot.Paint(g, fm.Rect, fm.State, T, fm.Seed, Animate, md);
             }
         }
 
@@ -262,6 +222,11 @@ namespace ClaudeNotifier.Ui {
         void NoteCollapsedMain(RectangleF r, NotchItem it) {
             lastMainWin = r; lastMainWin.Offset(origin.X, origin.Y);
         }
+
+        // Шторку раскрыли или свернули — раскрытие спокойное: пружины всех маскотов успокоить (ни раскачки, ни
+        // сжатия-растяжения), сдвиг вбок первые 0,8 с не раскачивает.
+        DateTime openedAt = DateTime.MinValue;
+        public void CalmForMorph(bool opening) { openedAt = DateTime.UtcNow; SettleMotions(); }
 
         // Раскрыли или свернули шторку — пружины всех маскотов успокоить: ни раскачки, ни сжатия-растяжения.
         void SettleMotions() {

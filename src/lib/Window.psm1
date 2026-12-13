@@ -431,6 +431,26 @@ function Test-NotifierNestedClaude {
     return $false
 }
 
+function Get-NotifierClaudeAppWindow {
+    <#
+    .SYNOPSIS
+    Главное окно приложения Claude (не Claude Code) сейчас; 0 — приложение не запущено или окно спрятано в трей.
+    Нужно сеансам из приложения: окно у них одно на все чаты, а сохранённое при событии окно после перезапуска
+    приложения уже не существует.
+    #>
+    foreach ($p in @(Get-Process -Name claude -ErrorAction SilentlyContinue)) {
+        try {
+            if ($p.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+            $path = ''
+            try { $path = [string]$p.Path } catch { }
+            if (Test-NotifierClaudeCodePath $path) { continue }   # Claude Code (CLI) — не приложение
+            return [int64]$p.MainWindowHandle
+        }
+        finally { $p.Dispose() }
+    }
+    return [int64]0
+}
+
 function Get-SessionWindow {
     <#
     .SYNOPSIS
@@ -454,6 +474,7 @@ function Get-SessionWindow {
         $hwnd = [int64]0
         if ($Origin -eq 'cli') { $hwnd = [int64](Get-ConsoleRootWindow) }
         if ($hwnd -eq 0) { $hwnd = [int64]$walk.hwnd }
+        if ($hwnd -eq 0 -and $Origin -eq 'desktop') { $hwnd = Get-NotifierClaudeAppWindow }   # среди предков окна нет — окно приложения
         return @{ hwnd = $hwnd; pid = [int]$walk.claudePid }
     }
     catch {
@@ -486,4 +507,4 @@ function Test-SessionWindow {
     try { return [bool](Test-Win32Window $Hwnd) } catch { return $false }
 }
 
-Export-ModuleMember -Function Get-SessionWindow, Set-SessionWindowFocus, Test-SessionWindow, Test-NotifierNestedClaude, Test-NotifierClaudeCodePath
+Export-ModuleMember -Function Get-SessionWindow, Get-NotifierClaudeAppWindow, Set-SessionWindowFocus, Test-SessionWindow, Test-NotifierNestedClaude, Test-NotifierClaudeCodePath

@@ -52,6 +52,10 @@ function Invoke-NotifierFocus {
         $hwnd = [int64]0
         $win = $event.PSObject.Properties['window']
         if ($win -and $win.Value -and $win.Value.PSObject.Properties['hwnd']) { $hwnd = [int64]$win.Value.hwnd }
+        # Сеанс из приложения Claude: сохранённое окно могло пропасть (приложение перезапускали) — нынешнее окно приложения.
+        if ($event.PSObject.Properties['origin'] -and [string]$event.origin -eq 'desktop' -and ($hwnd -eq 0 -or -not (Test-SessionWindow -Hwnd $hwnd))) {
+            $hwnd = Get-NotifierClaudeAppWindow
+        }
         $result = 'closed'
         if ($hwnd -ne 0) { $result = Set-SessionWindowFocus -Hwnd $hwnd }
 
