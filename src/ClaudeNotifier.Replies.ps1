@@ -45,6 +45,24 @@ function Get-NotifierQuickReplyTexts {
     catch { }
     return , [string[]]$script:QuickReplies
 }
+
+function Get-NotifierSessionReplies {
+    <#
+    .SYNOPSIS
+    Кнопки быстрого ответа сеансу, по смыслу вопроса: варианты из ответа Claude («A или B?», нумерованный список) —
+    иначе, если Claude что-то спросил, свои кнопки из настроек («Продолжай / Да / Нет»); не спросил — нет кнопок.
+    @(@{ Label; Text }) — Label на кнопке, Text уходит Claude. Кнопка reply:<n> — n-й элемент этого списка.
+    #>
+    param([Parameter(Mandatory = $true)]$Session)
+    $preview = if ($Session.PSObject.Properties['preview']) { [string]$Session.preview } else { '' }
+    $choices = $null
+    try { $choices = Get-NotifierSessionChoices -Session $Session -Fallback $preview } catch { }
+    if ($choices -and $choices.Count -gt 0) { return , @($choices) }
+    if (-not (Test-NotifierSessionAsks -Session $Session -Fallback $preview)) { return , @() }
+    $out = @()
+    foreach ($t in (Get-NotifierQuickReplyTexts)) { $out += , @{ Label = [string]$t; Text = [string]$t } }
+    return , $out
+}
 $script:RemindMinutes = 3
 
 function Update-NotifierPending {
@@ -121,10 +139,8 @@ function Add-NotifierCardRequest {
     if ($script:Pending.Replies.ContainsKey($sid) -and [string]$Session.state -eq 'waiting') {
         $Card.RequestTitle = 'Быстрый ответ'
         $acts = @()
-        if (Test-NotifierSessionAsks -Session $Session -Fallback ([string]$Session.preview)) {
-            $i = 0
-            foreach ($q in (Get-NotifierQuickReplyTexts)) { $acts += "reply:$i|$q|secondary"; $i++ }
-        }
+        $i = 0
+        foreach ($r in (Get-NotifierSessionReplies -Session $Session)) { $acts += "reply:$i|$(([string]$r.Label) -replace '\|', '/')|secondary"; $i++ }
         $acts += 'reply-custom|Ответить…|primary'
         $Card.Actions = [string[]]$acts
     }
@@ -177,10 +193,10 @@ function Invoke-NotifierCardAction {
             }
         }
         '^reply:(\d+)$' {
-            $texts = Get-NotifierQuickReplyTexts
+            $texts = Get-NotifierSessionReplies -Session $session
             $n = [int]$Matches[1]
             if ($n -ge $texts.Count) { $notice = 'Такого ответа больше нет'; break }
-            $text = $texts[$n]
+            $text = [string]$texts[$n].Text
             if (Write-NotifierReply -SessionId $sid -Text $text -DataRoot $DataRoot) {
                 [void](Set-NotifierSessionState -SessionId $sid -State working -DataRoot $DataRoot)
                 $notice = "Отправлено: $text"
@@ -216,6 +232,15 @@ function Invoke-NotifierCardAction {
                 }
                 else { $notice = 'Сеанс больше не ждёт ответа' }
             }
+        }
+        '^dismiss$' {
+            # «Не нужно» в шторке: это ожидание — как увиденное (Test-NotifierNotchSeen); новый вопрос снова позовёт.
+            if (-not $script:NotchSeen) { $script:NotchSeen = @{} }
+            $cur = @(Get-NotifierSessions -DataRoot $DataRoot | Where-Object { [string]$_.session_id -eq $sid }) | Select-Object -First 1
+            if ($null -eq $cur) { $cur = $session }
+            $script:NotchSeen[$sid] = Get-NotifierNotchSeenKey -Session $cur
+            Write-NotifierLog -Level INFO -Message "replies: сеанс $sid $([char]0x2014) «Не нужно», убран из «Ждёт вас»" -DataRoot $DataRoot
+            $notice = 'Убрано из «Ждёт вас»'
         }
         '^focus$' {
             $result = Invoke-NotifierSessionFocus -Session $session -DataRoot $DataRoot
@@ -265,9 +290,9 @@ function Get-NotifierToastButtons {
             }
         }
     }
-    if ([string]$Event.type -eq 'done' -and $Config.quickReplies.enabled -and (Test-NotifierSessionAsks -Session $Event -Fallback ([string]$Event.preview))) {
+    if ([string]$Event.type -eq 'done' -and $Config.quickReplies.enabled) {
         $out = @(); $i = 0
-        foreach ($q in (Get-NotifierQuickReplyTexts)) { $out += (& $mk $q '' "reply:$i"); $i++ }
+        foreach ($r in (Get-NotifierSessionReplies -Session $Event)) { if ($i -ge 5) { break }; $out += (& $mk ([string]$r.Label) '' "reply:$i"); $i++ }
         return $out
     }
     return @()

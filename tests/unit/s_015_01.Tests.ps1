@@ -740,4 +740,36 @@ Describe 's_015_01 · шторка вверху экрана' {
         Invoke-NotifierNotchSetting -Key 'notch.attention' | Out-Null
         (Get-NotifierConfig -DataRoot $script:TrayDataRoot).notch.attention | Should -Be $false
     }
+
+    It 'удобство: «Не нужно» снимает зов; дольше ждущий — первым; ошибка без ожидания — не «Ждёт вас»' {
+        $script:TrayDataRoot = Join-Path $TestDrive 'dis'
+        New-Item -ItemType Directory $script:TrayDataRoot -Force | Out-Null
+        $script:NotchSeen = @{}
+        $q = New-S 'q' 'waiting'; $q.preview = 'Закоммитить или подождать?'
+        Save-NotifierSessions -Sessions @($q) -DataRoot $script:TrayDataRoot
+        $it = (Get-NotifierNotchItems -Sessions @($q))[0]
+        ($it.WaitSince -gt 0) | Should -Be $true
+        ($it.Actions -join ';') | Should -Match 'dismiss\|Не нужно'
+        $ci = New-Object ClaudeNotifier.Ui.CardItem; $ci.Tag = $q
+        Invoke-NotifierCardAction -Item $ci -ActionId 'dismiss' | Should -Be 'Убрано из «Ждёт вас»'
+        $it = (Get-NotifierNotchItems -Sessions @($q))[0]
+        $it.WaitSince | Should -Be 0
+        [ClaudeNotifier.Ui.NotchView]::Bucket($it) | Should -Be 'done'
+        ($it.Actions -join ';') | Should -Not -Match 'dismiss'
+        # Новый вопрос в том же сеансе — снова зовёт
+        $q.preview = 'А ещё: тесты запустить?'
+        ((Get-NotifierNotchItems -Sessions @($q))[0].WaitSince -gt 0) | Should -Be $true
+        # Раскрыли шторку — выбран тот, кто ждёт дольше; ошибка без ожидания — в «Готово»
+        $now = [DateTime]::UtcNow
+        $mk = { param($id, $state, $ago) $x = New-Object ClaudeNotifier.Ui.NotchItem; $x.Id = $id; $x.State = $state; $x.Title = $id; if ($null -ne $ago) { $x.WaitSince = $now.AddSeconds(-$ago).Ticks }; $x }
+        $a = & $mk 'a' 'waiting' 60; $b = & $mk 'b' 'waiting' 600; $c = & $mk 'c' 'error' $null
+        $v = New-Object ClaudeNotifier.Ui.NotchView
+        try {
+            $v.SetItems([ClaudeNotifier.Ui.NotchItem[]]@($a, $b, $c))
+            $v.PickNeeded()
+            $v.SelectedId | Should -Be 'b'
+            [ClaudeNotifier.Ui.NotchView]::Bucket($c) | Should -Be 'done'
+        }
+        finally { $v.Dispose() }
+    }
 }

@@ -672,6 +672,78 @@ function Test-NotifierSessionAsks {
     return ((Get-NotifierSessionQuestion -Session $Session -Fallback $Fallback) -ne '')
 }
 
+function Get-NotifierAnswerChoices {
+    <#
+    .SYNOPSIS
+    Варианты ответа из конца ответа Claude — для кнопок вместо общих «Продолжай / Да / Нет». @(@{ Label; Text }):
+      • нумерованный список 1., 2., … (2–5 пунктов подряд с 1) перед вопросом — «1. Переписать…» → «Вариант 1: …»;
+      • «A или B?» (и «A, B или C?») в самом вопросе — кнопки «A», «B»: каждый вариант до 5 слов и 32 знаков.
+    Вопроса нет или вариантов не видно — пустой массив.
+    #>
+    param([AllowEmptyString()][AllowNull()][string]$Text)
+    $none = , @()
+    $q = Get-NotifierAnswerQuestion $Text -MaxLength 400
+    if ($q -eq '') { return $none }
+    $clean = { param($s) (($s -replace '\*\*', '' -replace '`', '').Trim() -replace '[\s.;:,]+$', '') }
+    $cap = { param($s) if ($s.Length -gt 0) { $s.Substring(0, 1).ToUpper() + $s.Substring(1) } else { $s } }
+    $short = { param($s, $n) if ($s.Length -gt $n) { $s.Substring(0, $n - 1).TrimEnd() + [char]0x2026 } else { $s } }
+    # 1) Нумерованный список в конце ответа.
+    $lines = @($Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' } | Select-Object -Last 14)
+    $items = New-Object System.Collections.ArrayList
+    foreach ($l in $lines) {
+        if ($l -match '^(\d{1,2})[.)]\s+(.+)$') {
+            $n = [int]$Matches[1]
+            if ($n -eq 1) { $items.Clear() }
+            if ($n -eq $items.Count + 1) { [void]$items.Add((& $clean $Matches[2])) }
+        }
+    }
+    if ($items.Count -ge 2 -and $items.Count -le 5) {
+        $out = @()
+        for ($i = 0; $i -lt $items.Count; $i++) {
+            $t = [string]$items[$i]
+            $out += , @{ Label = (& $short "$($i + 1). $t" 26); Text = (& $short "Вариант $($i + 1): $t" 200) }
+        }
+        return , $out
+    }
+    # 2) «A или B?» в вопросе.
+    $clause = ($q -split '\?')[0]
+    $clause = @($clause -split '(?<=[.!…])\s+')[-1]   # «Сделал. Закоммитить или подождать» — только само предложение-вопрос
+    if ($clause -match '[:—–]\s*([^:—–]+)$') { $clause = $Matches[1] }
+    if ($clause -notmatch '(?i)\s(или|or)\s') { return $none }
+    $sides = @($clause -split '(?i)\s+(?:или|or)\s+')
+    $left = @($sides[0] -split '\s*,\s*' | Where-Object { $_.Trim() -ne '' })
+    # «Что лучше, A или B» — вводные слова до запятой не вариант.
+    if ($left.Count -gt 1 -and $left[0] -match '(?i)^(что|как|какой|какая|какое|какие|кто|куда|где|когда|which|what|how|so|итак|тогда|ок|окей|хорошо|в общем|короче)\b') { $left = @($left | Select-Object -Skip 1) }
+    # Длинная фраза до запятой («Сделал X, закоммитить или подождать») — вариант только последняя её часть.
+    if ($left.Count -gt 1 -and (@($left[0] -split '\s+').Count -gt 3)) { $left = @($left[-1]) }
+    $parts = @(@($left) + @($sides | Select-Object -Skip 1) | ForEach-Object { & $clean $_ } | Where-Object { $_ -ne '' })
+    if ($parts.Count -lt 2 -or $parts.Count -gt 4) { return $none }
+    foreach ($p in $parts) { if ($p.Length -gt 32 -or @($p -split '\s+').Count -gt 5) { return $none } }
+    $out = @()
+    foreach ($p in $parts) { $c = & $cap $p; $out += , @{ Label = $c; Text = $c } }
+    return , $out
+}
+
+$script:ChoiceCache = @{}
+
+function Get-NotifierSessionChoices {
+    <# .SYNOPSIS Варианты ответа (Get-NotifierAnswerChoices) по последнему ответу сеанса из журнала; журнала нет — по Fallback. #>
+    param([Parameter(Mandatory = $true)]$Session, [AllowEmptyString()][AllowNull()][string]$Fallback = '')
+    $tp = ''
+    if ($Session.PSObject.Properties['transcript']) { $tp = [string]$Session.transcript }
+    if ($tp -ne '' -and [IO.File]::Exists($tp)) {
+        $fi = New-Object IO.FileInfo $tp
+        $key = "$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
+        $c = $script:ChoiceCache[$tp]
+        if ($c -and $c.Key -eq $key) { return , $c.Value }
+        $v = Get-NotifierAnswerChoices (Get-NotifierLastAnswer -Path $tp -TailBytes 262144)
+        if ($script:ChoiceCache.Count -gt 200) { $script:ChoiceCache.Clear() }
+        $script:ChoiceCache[$tp] = @{ Key = $key; Value = $v }
+        return , $v
+    }
+    return , (Get-NotifierAnswerChoices $Fallback)
+}
+
 function Format-NotifierApiError {
     <# .SYNOPSIS Текст ошибки API из журнала → понятная фраза. #>
     param([AllowEmptyString()][string]$Text)
@@ -683,4 +755,4 @@ function Format-NotifierApiError {
     return $Text
 }
 
-Export-ModuleMember -Function Get-NotifierTranscriptChanges, Test-NotifierHelperTranscript, Get-NotifierLastAnswer,Test-NotifierAnswerAsks, Get-NotifierAnswerQuestion, Get-NotifierSessionQuestion, Test-NotifierSessionAsks, Get-NotifierTranscriptStats, Format-NotifierTokens, Format-NotifierSessionDetails, Format-NotifierDurationMs, Format-NotifierAgentLines, Get-NotifierContextWindow, Get-NotifierJournalWriteTime, Format-NotifierApiError
+Export-ModuleMember -Function Get-NotifierTranscriptChanges, Test-NotifierHelperTranscript, Get-NotifierLastAnswer,Test-NotifierAnswerAsks, Get-NotifierAnswerQuestion, Get-NotifierSessionQuestion, Test-NotifierSessionAsks, Get-NotifierAnswerChoices, Get-NotifierSessionChoices,Get-NotifierTranscriptStats, Format-NotifierTokens, Format-NotifierSessionDetails, Format-NotifierDurationMs, Format-NotifierAgentLines, Get-NotifierContextWindow, Get-NotifierJournalWriteTime, Format-NotifierApiError

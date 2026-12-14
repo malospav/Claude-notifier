@@ -115,46 +115,12 @@ function Get-NotifierToastLogo {
     return $path
 }
 
-function Get-NotifierLevelOf {
-    <#
-    .SYNOPSIS
-    Уровень маскота по числу выполненных задач: уровень L — от 2,5·L·(L−1) задач (2 — с 5, 3 — с 15, 4 — с 30, 5 — с 50…).
-    Возвращает @{ Level; Xp; Next } (Next — сколько задач нужно для следующего уровня).
-    #>
-    param([int]$Xp)
-    $level = 1
-    while ((2.5 * ($level + 1) * $level) -le $Xp -and $level -lt 99) { $level++ }
-    return @{ Level = $level; Xp = $Xp; Next = [int](2.5 * ($level + 1) * $level) }
-}
-
-function Get-NotifierMascotProgress {
-    <# .SYNOPSIS progress.json: сколько задач выполнено (xp). Впервые — по «Готово» из истории. #>
-    param([string]$DataRoot = $script:TrayDataRoot)
-    $path = Join-Path $DataRoot 'progress.json'
-    if (Test-Path -LiteralPath $path) {
-        try { $p = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)) -ErrorAction Stop; return [int]$p.xp } catch { }
-    }
-    $xp = 0
-    try { $xp = @(Get-NotifierHistory -DataRoot $DataRoot | Where-Object { [string]$_.type -eq 'done' }).Count } catch { }
-    Save-NotifierMascotProgress -Xp $xp -DataRoot $DataRoot
-    return $xp
-}
-
-function Save-NotifierMascotProgress {
-    param([int]$Xp, [string]$DataRoot = $script:TrayDataRoot)
-    $json = ConvertTo-Json -InputObject ([ordered]@{ xp = $Xp; level = (Get-NotifierLevelOf -Xp $Xp).Level }) -Compress
-    try { Write-NotifierTextAtomic -Path (Join-Path $DataRoot 'progress.json') -Text $json }
-    catch { Write-NotifierLog -Level WARN -Message "notch: прогресс маскота не сохранён: $($_.Exception.Message)" -DataRoot $DataRoot }
-}
-
 $script:ErrorStreak = 0
 
 function Invoke-NotifierMascotEvent {
     <#
     .SYNOPSIS
-    События сеансов для маскота:
-      • «Готово» — опыт (progress.json; уровень виден в отчёте недели);
-      • пятая ошибка подряд — «выдох» в шторке: может, передохнуть.
+    Пятая ошибка подряд — заметка в шторке: может, передохнуть. «Готово» серию обнуляет.
     Напоминания и опоздавшие события не считаются.
     #>
     param([Parameter(Mandatory = $true)]$Event, $Before = $null, [string]$DataRoot = $script:TrayDataRoot)
@@ -162,18 +128,13 @@ function Invoke-NotifierMascotEvent {
     if ($Event.PSObject.Properties['late'] -and $Event.late) { return }
     if ([string]$Event.type -eq 'done') {
         $script:ErrorStreak = 0
-        $xp = (Get-NotifierMascotProgress -DataRoot $DataRoot) + 1
-        $was = (Get-NotifierLevelOf -Xp ($xp - 1)).Level
-        $now = Get-NotifierLevelOf -Xp $xp
-        Save-NotifierMascotProgress -Xp $xp -DataRoot $DataRoot
-        if ($now.Level -gt $was) { Write-NotifierLog -Level INFO -Message "notch: маскот — уровень $($now.Level) ($xp задач)" -DataRoot $DataRoot }
     }
     elseif ([string]$Event.type -eq 'error') {
         $script:ErrorStreak++
         if ($script:ErrorStreak -eq 5) {
             $notch = $false
             try { $notch = [bool](Test-NotifierNotchActive) } catch { }
-            if ($notch) { [ClaudeNotifier.Ui.NotchHost]::Notice("Пять ошибок подряд $([char]0x2014) маскот принёс чай. Может, передохнуть?", 6000) }
+            if ($notch) { [ClaudeNotifier.Ui.NotchHost]::Notice("Пять ошибок подряд $([char]0x2014) может, передохнуть?", 6000) }
         }
     }
 }
@@ -287,6 +248,8 @@ function ConvertTo-NotifierNotchItem {
         $span = if ($mins -ge 60 -and $mins % 60 -eq 0) { "$($mins / 60) ч" } else { "$mins мин" }
         if ($it.State -eq 'waiting') { $it.NoReply = "Ответить отсюда можно $span после того, как Claude закончил. Сейчас $([char]0x2014) только $where." }
     }
+    # «Не нужно»: вопрос или ошибку не будете разбирать — сеанс уходит из «Ждёт вас» и не зовёт до нового вопроса.
+    if ($needs -and @('waiting', 'error') -contains $it.State) { $it.Actions = [string[]](@($it.Actions) + 'dismiss|Не нужно|secondary') }
     $it.Hint = Get-NotifierNotchHint -Session $Session -State $it.State -Title ([string]$Card.Title)
     $it.Pinned = [bool]$Card.Pinned
     $it.Project = if ($Session.PSObject.Properties['project']) { [string]$Session.project } else { '' }

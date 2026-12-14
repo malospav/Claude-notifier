@@ -245,11 +245,29 @@ namespace ClaudeNotifier.Ui {
             return s;
         }
 
+        // Раскрыли шторку — сразу тот, кто ждёт вас дольше всех (черновик ответа у каждого сеанса свой — ничего не теряется);
+        // только что выбрали сеанс сами (щелчок по маскоту, по строке) — он.
         public void PickNeeded() {
-            NotchItem s = Selected;
-            if (s != null && Bucket(s) == "need") return;
             if ((DateTime.UtcNow - pickedAt).TotalSeconds < 3) return;
-            foreach (NotchItem it in items) if (Bucket(it) == "need") { SelectedId = it.Id; return; }
+            List<NotchItem> need = NeedOrder();
+            if (need.Count > 0) SelectedId = need[0].Id;
+        }
+
+        // Кто ждёт вас — дольше ждущие первыми (разрешение без времени — как только что). Порядок внутри равных — как в списке.
+        List<NotchItem> NeedOrder() {
+            List<NotchItem> need = new List<NotchItem>();
+            foreach (NotchItem it in items) if (Bucket(it) == "need") need.Add(it);
+            SortByWait(need);
+            return need;
+        }
+        static void SortByWait(List<NotchItem> list) {
+            long now = DateTime.UtcNow.Ticks;
+            for (int i = 1; i < list.Count; i++) {   // вставками — устойчиво
+                NotchItem cur = list[i]; long k = cur.WaitSince > 0 ? cur.WaitSince : now;
+                int j = i - 1;
+                while (j >= 0 && (list[j].WaitSince > 0 ? list[j].WaitSince : now) > k) { list[j + 1] = list[j]; j--; }
+                list[j + 1] = cur;
+            }
         }
 
         public void SetItems(IEnumerable<NotchItem> list) {
@@ -420,8 +438,10 @@ namespace ClaudeNotifier.Ui {
         int pageShotX;   // кроссфейд страниц — только правая часть: карточка слева не мигает
 
         NotchItem Main() {
-            foreach (NotchItem it in items) if (it.State == "permission" || it.State == "error") return it;
-            foreach (NotchItem it in items) if (NeedsYou(it)) return it;   // Claude что-то спросил
+            // Главный — кто ждёт вас: сначала запрос разрешения (Claude стоит), потом вопрос или ошибка; среди них — дольше ждущий.
+            List<NotchItem> need = NeedOrder();
+            foreach (NotchItem it in need) if (it.State == "permission") return it;
+            if (need.Count > 0) return need[0];
             return Selected;
         }
 
@@ -715,21 +735,46 @@ namespace ClaudeNotifier.Ui {
                 statsRect = new Rectangle(sr.X + origin.X, sr.Y + origin.Y, sr.Width, sr.Height);
             }
             bool middle = sr.Width > 0;
+            if (main != null) Hit(new Rectangle(pad, 0, (int)fw, h), "pick:" + main.Id);
+            // Маленькие маскоты справа: сначала те, кто ждёт вас (дольше ждущие — ближе к главному), потом остальные.
+            // Щелчок по маскоту — шторка раскрывается сразу на этом сеансе: можно печатать ответ.
+            List<NotchItem> small = new List<NotchItem>();
+            foreach (NotchItem it in NeedOrder()) if (main == null || it.Id != main.Id) small.Add(it);
+            foreach (NotchItem it in items) if ((main == null || it.Id != main.Id) && Bucket(it) != "need") small.Add(it);
+            int waiting = 0;
+            foreach (NotchItem it in items) if (Bucket(it) == "need") waiting++;
+            // Сколько поместится: не больше 5 и не заходя на середину.
             float x = lay.Width - pad;
-            int shown = 0, rest = 0;
-            for (int i = items.Count - 1; i >= 0; i--) {
-                NotchItem it = items[i];
-                if (main != null && it.Id == main.Id) continue;
-                if (shown >= 5 || (middle && x - sw < statsRight + theme.S(22))) { rest++; continue; }
+            int fit = 0;
+            for (int i = 0; i < small.Count && fit < 5; i++) {
+                if (middle && x - sw < statsRight + theme.S(22)) break;
+                x -= sw + gap; fit++;
+            }
+            int rest = small.Count - fit;
+            x = lay.Width - pad;
+            for (int i = fit - 1; i >= 0; i--) {
+                NotchItem it = small[i];
                 x -= sw;
-                PaintFace(g, new RectangleF(x, (h - sh) / 2, sw, sh), it, false);
-                x -= gap; shown++;
+                RectangleF fr = new RectangleF(x, (h - sh) / 2, sw, sh);
+                PaintFace(g, fr, it, false);
+                Hit(Rectangle.Round(fr), "pick:" + it.Id);
+                x -= gap;
             }
             PaintLeaving(g);   // закрытые сеансы машут и уходят вниз
             if (rest > 0) {
                 string more = "+" + rest;
                 int mw = TextRenderer.MeasureText(more, fSmall).Width;
-                TextRenderer.DrawText(g, more, fSmall, new Rectangle((int)x - mw, 0, mw, h), MutedC, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                x -= mw;
+                TextRenderer.DrawText(g, more, fSmall, new Rectangle((int)x, 0, mw, h), MutedC, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                x -= theme.S(6);
+            }
+            // «2 ждут» — сколько сеансов ждут вас, если их больше одного (один — видно по главному маскоту и свечению).
+            if (waiting > 1 && asker == null) {   // с бегущей строкой счёт — в ней
+                string cnt = waiting + " " + (waiting % 10 == 1 && waiting % 100 != 11 ? "ждёт" : "ждут");
+                int cw = TextRenderer.MeasureText(cnt, fBold).Width;
+                if (x - cw > Math.Max(statsRight, pad + fw + theme.S(10))) {
+                    TextRenderer.DrawText(g, cnt, fBold, new Rectangle((int)x - cw, 0, cw, h), TrayDot.ColorFor("permission"), TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                }
             }
             PaintGlow(g, h);
         }
@@ -739,7 +784,7 @@ namespace ClaudeNotifier.Ui {
         NotchItem TickerItem() {
             if (!Attention) return null;
             NotchItem best = null;
-            foreach (NotchItem it in items) if (NeedsYou(it) && !string.IsNullOrEmpty(it.Ask)) { best = it; break; }
+            foreach (NotchItem it in NeedOrder()) if (NeedsYou(it) && !string.IsNullOrEmpty(it.Ask)) { best = it; break; }   // вопрос того, кто ждёт дольше (он и главный)
             if (best == null) return null;
             if (ShowStats && Animate && (T % 15f) >= 5f) return null;
             return best;
@@ -748,7 +793,11 @@ namespace ClaudeNotifier.Ui {
         Rectangle PaintTicker(Graphics g, int h, int left, NotchItem it) {
             int right = lay.Width - theme.S(16) - theme.S(70);
             int avail = Math.Max(theme.S(60), right - left);
-            int tw = Math.Min(avail, TextRenderer.MeasureText(it.Ask, fBold).Width);
+            // Ждут несколько — сколько, впереди вопроса: «2 ждут · Какой выбираем?» (обрезается конец вопроса, не счёт).
+            int waiting = 0;
+            foreach (NotchItem q in items) if (Bucket(q) == "need") waiting++;
+            string text = waiting > 1 ? waiting + " " + (waiting % 10 == 1 && waiting % 100 != 11 ? "ждёт" : "ждут") + " \u00B7 " + it.Ask : it.Ask;
+            int tw = Math.Min(avail, TextRenderer.MeasureText(text, fBold).Width);
             int x = Math.Max(left, (lay.Width - tw) / 2);
             if (x + tw > right) x = Math.Max(left, right - tw);
             // Плавно проявляется и гаснет в начале и в конце показа.
@@ -756,7 +805,7 @@ namespace ClaudeNotifier.Ui {
             if (ShowStats && Animate) fade = Math.Min(1f, Math.Min(ph / 0.35f, (5f - ph) / 0.35f));
             Color c = Draw.Mix(Pal(0x1A1A1C), Fg, Math.Max(0, Math.Min(1, fade)));
             Rectangle r = new Rectangle(x, 0, tw, h);
-            TextRenderer.DrawText(g, it.Ask, fBold, r, c, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, text, fBold, r, c, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             return r;
         }
 
@@ -1179,10 +1228,21 @@ namespace ClaudeNotifier.Ui {
                 TextRenderer.DrawText(g, body, fSmall, new Rectangle(tx, y, tw + theme.S(30), bh), Pal(0x98989D), TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl);
             if (it.Actions.Length > 0) {
                 int bx = r.X + theme.S(16), by = r.Bottom - theme.S(38), bhh = theme.S(28);
+                string dismiss = null;
+                // Кнопки и поле ответа не помещаются в строку (варианты длинные) — кнопки строкой выше, поле — во всю ширину.
+                int pillsW = 0;
+                foreach (string a in it.Actions) {
+                    string[] p = a.Split('|'); string id = p[0];
+                    if ((field && (id == "reply-custom" || id == "answer-custom")) || id == "dismiss") continue;
+                    pillsW += TextRenderer.MeasureText(p.Length > 1 ? p[1] : p[0], fBold).Width + theme.S(22) + theme.S(6);
+                }
+                int fieldY = by;
+                if (field && pillsW > 0 && r.Right - theme.S(16) - (bx + pillsW) < theme.S(160)) by -= bhh + theme.S(8);
                 foreach (string a in it.Actions) {
                     string[] p = a.Split('|');
                     string id = p[0], text = p.Length > 1 ? p[1] : p[0], style = p.Length > 2 ? p[2] : "secondary";
                     if (field && (id == "reply-custom" || id == "answer-custom")) continue;   // «Свой…» — это поле рядом
+                    if (id == "dismiss") { dismiss = text; continue; }                        // «Не нужно» — ссылкой над кнопками
                     int bw = TextRenderer.MeasureText(text, fBold).Width + theme.S(22);
                     if (bx + bw > r.Right - theme.S(12)) break;
                     Rectangle br = new Rectangle(bx, by, bw, bhh);
@@ -1194,7 +1254,13 @@ namespace ClaudeNotifier.Ui {
                 // Узкая карточка: «Разрешить все» — строкой выше, под маскотом.
                 if (aw == 0) PaintAllowAll(g, it, r.X + theme.S(16), by - bhh - theme.S(6), bhh, r.Right - theme.S(12));
                 else bx += aw;
-                if (field) PaintReplyField(g, new Rectangle(bx + theme.S(2), by, r.Right - theme.S(16) - bx - theme.S(2), bhh));   // уже 120 px — не рисуется
+                if (field && fieldY != by) PaintReplyField(g, new Rectangle(r.X + theme.S(16), fieldY, r.Width - theme.S(32), bhh));
+                else if (field) PaintReplyField(g, new Rectangle(bx + theme.S(2), by, r.Right - theme.S(16) - bx - theme.S(2), bhh));   // уже 120 px — не рисуется
+                if (dismiss != null) {
+                    // «Не нужно» — справа над кнопками: сеанс уходит из «Ждёт вас» до нового вопроса.
+                    int dw = TextRenderer.MeasureText(dismiss, fSmall).Width + theme.S(18) + theme.S(14);
+                    PaintLinkChip(g, r.Right - theme.S(14) - dw, by - theme.S(22) - theme.S(8), r.Right - theme.S(12), "act:dismiss", "\uE711", dismiss, MutedC);
+                }
             } else if (field) {
                 PaintReplyField(g, new Rectangle(r.X + theme.S(16), r.Bottom - theme.S(42), r.Width - theme.S(32), theme.S(30)));
                 // Изменения в файлах и очередь — капсулы-ссылки над полем ответа.
@@ -1241,7 +1307,8 @@ namespace ClaudeNotifier.Ui {
         public static string Bucket(NotchItem it) {
             if (it == null) return "done";
             if (it.Offline) return "off";
-            if (it.State == "permission" || it.State == "error" || it.WaitSince > 0) return "need";
+            // Ошибка без ожидания (вы нажали «Не нужно» или уже видели) — не «ждёт вас».
+            if (it.State == "permission" || it.WaitSince > 0) return "need";
             if (it.State == "working" || it.State == "stalled") return "work";
             return "done";
         }
@@ -1288,6 +1355,7 @@ namespace ClaudeNotifier.Ui {
                 List<NotchItem> grp = new List<NotchItem>();
                 foreach (NotchItem it in order) if ((sel == null || it.Id != sel.Id) && Matches(it) && Bucket(it) == b) grp.Add(it);
                 if (grp.Count == 0) continue;
+                if (b == "need") SortByWait(grp);   // ждёт вас — дольше ждущие сверху
                 total += grp.Count;
                 if (y + headH + rowH > r.Bottom - pad + 1) continue;
                 // Заголовок группы: точка цвета статуса, название и сколько.
@@ -1631,6 +1699,15 @@ namespace ClaudeNotifier.Ui {
             }
             if (hit.StartsWith("qact:")) { QuickAnswer(hit.Substring(5), p); return; }
             if (hit.StartsWith("item:")) { SwitchTo(hit.Substring(5)); pickedAt = DateTime.UtcNow; Invalidate(); return; }
+            if (hit.StartsWith("pick:")) {
+                // Свёрнутая: щелчок по маскоту — раскрыть сразу на этом сеансе (печатать — сразу ответ ему).
+                SwitchTo(hit.Substring(5)); pickedAt = DateTime.UtcNow;
+                EventHandler<NotchEventArgs> pl = Local;
+                if (pl != null) pl(this, new NotchEventArgs("expand", id, null, p));
+                if (h != null) h(this, new NotchEventArgs("expand", id, null, p));
+                NotchForm pf = FindForm() as NotchForm; if (pf != null) pf.EnsureKeyboard();
+                return;
+            }
             if (hit.StartsWith("remove:")) { if (h != null) h(this, new NotchEventArgs("remove", hit.Substring(7), null, p)); return; }
             if (hit == "expand" || hit == "close") {
                 EventHandler<NotchEventArgs> l = Local;

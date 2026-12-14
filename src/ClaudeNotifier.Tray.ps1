@@ -802,7 +802,8 @@ function Clear-NotifierStaleFiles {
         @{ Dir = 'stats'; Filter = '*.tmp-*'; Days = 1 },
         @{ Dir = 'activity'; Filter = '*.tmp-*'; Days = 1 },
         @{ Dir = 'cache'; Filter = 'build.*.dll'; Days = 1 },
-        @{ Dir = 'remote'; Filter = '*.json'; Days = 30 }
+        @{ Dir = 'remote'; Filter = '*.json'; Days = 30 },
+        @{ Dir = ''; Filter = 'progress.json'; Days = 0 }   # опыт маскота: уровней больше нет
     )
     foreach ($t in $targets) {
         $dir = if ($t.Dir) { Join-Path $DataRoot $t.Dir } else { $DataRoot }

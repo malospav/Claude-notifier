@@ -227,6 +227,17 @@ Describe 's_014_01 · удобство: текст без разметки, та
         Test-NotifierAnswerAsks "Отправить на GitHub? $([char]::ConvertFromUtf32(0x1F642))" | Should -Be $true
         Test-NotifierAnswerAsks "Есть два варианта.`nВыберите: A или B." | Should -Be $true
         Get-NotifierAnswerQuestion 'Сделал. Запустить тесты?' | Should -Be 'Сделал. Запустить тесты?'
+        # Варианты ответа по смыслу вопроса — для кнопок
+        $c = Get-NotifierAnswerChoices "Сделал.`nЗакоммитить сейчас или подождать?"
+        (($c | ForEach-Object { $_.Label }) -join ',') | Should -Be 'Закоммитить сейчас,Подождать'
+        $c = Get-NotifierAnswerChoices 'Что лучше, Redis или Postgres?'
+        (($c | ForEach-Object { $_.Text }) -join ',') | Should -Be 'Redis,Postgres'
+        $c = Get-NotifierAnswerChoices "Варианты:`n1. Переписать модуль целиком`n2. **Починить** точечно`nКакой выбираем?"
+        $c.Count | Should -Be 2
+        $c[1].Label | Should -Be '2. Починить точечно'
+        $c[0].Text | Should -Be 'Вариант 1: Переписать модуль целиком'
+        (Get-NotifierAnswerChoices 'Закоммитить и отправить?').Count | Should -Be 0     # да/нет — общие кнопки
+        (Get-NotifierAnswerChoices 'Готово. Можно выбрать A или B.').Count | Should -Be 0   # не вопрос
         @(Get-NotifierToastButtons -Event ([pscustomobject]@{ type = 'done'; session_id = 'b'; device = 'mac' }) -Config $cfg).Count | Should -Be 0
         $cfg.quickReplies.enabled = $false
         @(Get-NotifierToastButtons -Event ([pscustomobject]@{ type = 'done'; session_id = 'b' }) -Config $cfg).Count | Should -Be 0

@@ -439,13 +439,11 @@ function Get-NotifierWeekReportRows {
     $ci = [Globalization.CultureInfo]::GetCultureInfo('ru-RU')
     $rows = @()
     $rows += New-NotifierNotchRow header -Title ("Неделя {0} $([char]0x2013) {1}" -f $r.From.ToString('d MMMM', $ci), $r.To.ToString('d MMMM', $ci))
-    $rows += New-NotifierNotchRow info 'rep.tasks' 'Задач готово' 'Каждая — маскоту в копилку' -Value ([string]$r.Tasks)
+    $rows += New-NotifierNotchRow info 'rep.tasks' 'Задач готово' 'За неделю, по уведомлениям «Готово»' -Value ([string]$r.Tasks)
     $rows += New-NotifierNotchRow info 'rep.hours' 'Claude работал' 'По журналам Claude Code' -Value (Format-NotifierSpan $r.Seconds)
     if ($r.Cost -gt 0) { $rows += New-NotifierNotchRow info 'rep.cost' 'Расход' 'По ценам API, примерно' -Value ('$' + [Math]::Round($r.Cost, 2).ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($r.Top) { $rows += New-NotifierNotchRow info 'rep.top' 'Самый активный проект' (Format-NotifierSpan $r.TopSeconds) -Value $r.Top }
     if ($r.Longest -gt 0) { $rows += New-NotifierNotchRow info 'rep.long' 'Самая долгая задача' 'От запроса до «Готово»' -Value (Format-NotifierSpan $r.Longest) }
-    $lv = Get-NotifierLevelOf -Xp (Get-NotifierMascotProgress)
-    $rows += New-NotifierNotchRow info 'rep.level' 'Маскот' "Уровень $($lv.Level) $([char]0x00B7) до следующего $([Math]::Max(0, $lv.Next - $lv.Xp)) задач" -Value "ур. $($lv.Level)"
     return $rows
 }
 

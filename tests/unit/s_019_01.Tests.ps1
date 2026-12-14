@@ -76,29 +76,17 @@ Describe 's_019_01 · разрешение по шаблону' {
     }
 }
 
-Describe 's_019_01 · маскот растёт (уровень — в отчёте недели)' {
-    It 'уровни: 5 задач — 2-й, 15 — 3-й' {
-        (Get-NotifierLevelOf -Xp 0).Level | Should -Be 1
-        (Get-NotifierLevelOf -Xp 4).Level | Should -Be 1
-        (Get-NotifierLevelOf -Xp 5).Level | Should -Be 2
-        (Get-NotifierLevelOf -Xp 15).Level | Should -Be 3
-        (Get-NotifierLevelOf -Xp 15).Next | Should -Be 30
-    }
-
-    It '«Готово» — опыт и уровень; напоминание — не считается; пятая ошибка подряд — счёт серии' {
+Describe 's_019_01 · серия ошибок' {
+    It 'пятая ошибка подряд — счёт серии; «Готово» обнуляет; уровней и опыта у маскота нет' {
         $root = New-Root 'xp'
-        Mock Test-NotifierNotchActive { $true }
-        Mock Get-NotifierHistory { @() }
-        Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'done'; session_id = 'a'; taskSeconds = 4000 }) -DataRoot $root
-        (Get-NotifierMascotProgress -DataRoot $root) | Should -Be 1
-        Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'done'; session_id = 'a'; reminder = $true }) -DataRoot $root
-        (Get-NotifierMascotProgress -DataRoot $root) | Should -Be 1
-        foreach ($i in 1..4) { Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'done'; session_id = 'a' }) -DataRoot $root }
-        (Get-NotifierMascotProgress -DataRoot $root) | Should -Be 5
-        (Get-NotifierLevelOf -Xp (Get-NotifierMascotProgress -DataRoot $root)).Level | Should -Be 2
+        Mock Test-NotifierNotchActive { $false }
         $script:ErrorStreak = 0
         foreach ($i in 1..5) { Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'error'; session_id = 'a' }) -DataRoot $root }
         $script:ErrorStreak | Should -Be 5
+        Invoke-NotifierMascotEvent -Event ([pscustomobject]@{ type = 'done'; session_id = 'a' }) -DataRoot $root
+        $script:ErrorStreak | Should -Be 0
+        Test-Path (Join-Path $root 'progress.json') | Should -Be $false
+        Get-Command Get-NotifierLevelOf -ErrorAction SilentlyContinue | Should -Be $null
     }
 }
 

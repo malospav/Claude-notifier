@@ -252,7 +252,13 @@ Describe 's_010_02 · кнопки карточки: остальные ветк
         finally { $timer.Dispose() }
         Get-Content (Join-Path $script:TrayDataRoot 'requests\reply-p.txt') -Raw -Encoding UTF8 | Should -Be 'Сделай коммит'
         Remove-Item "$script:TrayDataRoot\requests\*" -Force
+        $s = if ($card.Tag -is [hashtable]) { $card.Tag.Session } else { $card.Tag }
+        $s.preview = 'Закоммитить?'   # кнопки «Да / Нет» — только когда Claude спросил
         Invoke-NotifierCardAction -Item $card -ActionId 'reply:1' | Should -Be 'Сеанс больше не ждёт ответа'
+        # Вопрос «A или B?» — кнопки с вариантами, ответ — сам вариант
+        $s.preview = 'Сделал. Закоммитить сейчас или подождать?'
+        $r = Get-NotifierSessionReplies -Session $s
+        (($r | ForEach-Object { $_.Label }) -join ',') | Should -Be 'Закоммитить сейчас,Подождать'
     }
 }
 
